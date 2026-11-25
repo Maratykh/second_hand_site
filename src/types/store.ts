@@ -13,6 +13,8 @@ export type ProductSize = ClothingSize | ShoeSize | string;
 
 export type ProductStatus = 'draft' | 'published';
 
+export type CurrencyCode = 'BYN' | 'RUB';
+
 export type DeliveryMethod = 'post' | 'europost' | 'cdek';
 
 export type OrderStatus = 'new' | 'confirmed' | 'shipped' | 'completed' | 'cancelled';

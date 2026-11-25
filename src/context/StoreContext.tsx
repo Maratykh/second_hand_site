@@ -28,6 +28,7 @@ import { SEED_PRODUCTS } from '../data/seedProducts';
 import type {
   CartItem,
   CheckoutFormInput,
+  CurrencyCode,
   Order,
   OrderStatus,
   Product,
@@ -80,6 +81,7 @@ const LOCAL_CUSTOM_PRODUCTS_KEY = 'zombie_custom_products_v1';
 const LOCAL_HERO_KEY = 'zombie_hero_settings_v2';
 const LOCAL_PROMO_KEY = 'zombie_promo_settings_v1';
 const LOCAL_INTEREST_KEY = 'zombie_interest_stats_v1';
+const LOCAL_CURRENCY_KEY = 'zombie_currency_v1';
 
 export interface HeroSettings {
   badge: string;
@@ -202,6 +204,10 @@ interface StoreContextValue {
   // Custom added products
   customProducts: Product[];
 
+  // Currency preference (BYN / RUB)
+  currency: CurrencyCode;
+  setCurrency: (currency: CurrencyCode) => void;
+
   // Customer Interest Analytics
   interestStats: Record<string, { fittings: number; wishlist: number }>;
   recordProductInterest: (productId: string, type: 'fitting' | 'wishlist') => void;
@@ -250,6 +256,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(() => checkAdminSession());
   const [authError, setAuthError] = useState<string | null>(null);
+  const [currency, setCurrencyState] = useState<CurrencyCode>(() => {
+    try {
+      const raw = window.localStorage.getItem(LOCAL_CURRENCY_KEY);
+      return raw === 'RUB' ? 'RUB' : 'BYN';
+    } catch {
+      return 'BYN';
+    }
+  });
+
+  const setCurrency = useCallback((next: CurrencyCode) => {
+    setCurrencyState(next);
+    try {
+      window.localStorage.setItem(LOCAL_CURRENCY_KEY, next);
+    } catch {}
+  }, []);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -2127,6 +2148,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     resetPromoSettings,
     resetAllStockOverrides,
     customProducts,
+    currency,
+    setCurrency,
     interestStats,
     recordProductInterest,
   };

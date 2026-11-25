@@ -4,7 +4,7 @@ import { useStore } from '../context/StoreContext';
 import type { CheckoutFormInput, DeliveryMethod, Order } from '../types/store';
 import { BRAND_INFO, DELIVERY_METHODS } from '../types/store';
 import {
-  formatPriceBYN,
+  formatPrice,
   validateCheckoutForm,
   type CheckoutValidationErrors,
 } from '../utils/storeLogic';
@@ -15,7 +15,7 @@ interface CheckoutPageProps {
 }
 
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
-  const { cart, cartSummary, user, placeOrder } = useStore();
+  const { cart, cartSummary, user, placeOrder, currency } = useStore();
 
   const [form, setForm] = useState<CheckoutFormInput>({
     customerName: user?.displayName || '',
@@ -79,7 +79,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
             <div className="flex justify-between gap-4 pt-2 border-t border-zinc-800/60 font-semibold">
               <span className="text-white">Сумма заказа</span>
               <span className="font-mono tabular-nums text-[#A3E635]">
-                {formatPriceBYN(confirmedOrder.totalAmount)}
+                {formatPrice(confirmedOrder.totalAmount, currency)}
               </span>
             </div>
           </div>
@@ -350,7 +350,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   </p>
                 </div>
                 <span className="font-mono tabular-nums text-zinc-200 shrink-0">
-                  {formatPriceBYN(item.price * item.quantity)}
+                  {formatPrice(item.price * item.quantity, currency)}
                 </span>
               </li>
             ))}
@@ -359,7 +359,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
           <div className="pt-4 border-t border-zinc-800 flex items-baseline justify-between">
             <span className="text-sm text-zinc-400">Итого к оплате</span>
             <span className="font-mono tabular-nums text-xl font-bold text-[#A3E635]">
-              {formatPriceBYN(cartSummary.totalAmount)}
+              {formatPrice(cartSummary.totalAmount, currency)}
             </span>
           </div>
 

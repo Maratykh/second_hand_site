@@ -21,7 +21,7 @@ import {
 import { useStore } from '../context/StoreContext';
 import type { ProductSize } from '../types/store';
 import { BRAND_INFO, CATEGORY_LABELS } from '../types/store';
-import { formatMeasurementValue, formatPriceBYN } from '../utils/storeLogic';
+import { formatMeasurementValue, formatOrderPriceLabel, formatPrice } from '../utils/storeLogic';
 import {
   isSeededLocalProductImage,
   resolvePreloadedHdUrl,
@@ -48,6 +48,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     isAdmin,
     setProductInStock,
     deleteProduct,
+    currency,
   } = useStore();
   const product = products.find((p) => p.id === productId);
 
@@ -179,16 +180,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     { label: 'Рукав', value: formatMeasurementValue(product.measurements?.sleeve) },
   ].filter((row) => row.value.length > 0);
 
+  const orderPriceText = formatOrderPriceLabel(product.price, currency);
+
   const orderTelegramUrl = `${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
     `Привет! Хочу заказать эту вещь:
 📦 ${product.title}
 📏 Размер: ${selectedSize || product.sizes.join(', ') || 'ONE SIZE'}
-💰 Цена: ${product.price} BYN
+💰 Цена: ${orderPriceText}
 🔗 Ссылка: https://lavkazombie.vercel.app/#/product/${product.id}`
   )}`;
 
   const askSimilarUrl = `${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
-    `Привет! Интересует похожая вещь на эту (уже продана): ${product.title} (была за ${product.price} BYN). Есть ли что-то похожее в шоуруме или в новых дропах?`
+    `Привет! Интересует похожая вещь на эту (уже продана): ${product.title} (была за ${orderPriceText}). Есть ли что-то похожее в шоуруме или в новых дропах?`
   )}`;
 
   return (
@@ -290,7 +293,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </h1>
 
             <p className="font-mono tabular-nums text-3xl font-bold text-[#A3E635]">
-              {formatPriceBYN(product.price)}
+              {formatPrice(product.price, currency)}
             </p>
           </div>
 

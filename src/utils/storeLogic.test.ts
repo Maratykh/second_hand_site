@@ -4,12 +4,17 @@ import {
   addToCartList,
   buildDraftProductFromVkPhoto,
   buildProductDownloadFilename,
+  BYN_TO_RUB_RATE,
   calculateCartSummary,
+  convertPrice,
   extractApiPhotoId,
   extractVkPhotosFromAlPhotosPayload,
   extractVkPublicAlbumPhotoUrls,
   filterAndSortProducts,
   formatMeasurementValue,
+  formatOrderPriceLabel,
+  formatPrice,
+  formatPriceBYN,
   generateOrderNumber,
   isVkAlbumsListUrl,
   parseVkAlbumInput,
@@ -233,4 +238,18 @@ test('buildDraftProductFromVkPhoto creates draft with photo and empty fields onl
 
   assert.equal(buildDraftProductFromVkPhoto('javascript:alert(1)'), null);
   assert.equal(buildProductDownloadFilename('Кожаная косуха 1990s'), 'кожаная-косуха-1990s.jpg');
+});
+
+test('currency conversion and formatting handle BYN and RUB consistently', () => {
+  assert.equal(BYN_TO_RUB_RATE, 30);
+  assert.equal(convertPrice(70, 'BYN'), 70);
+  assert.equal(convertPrice(70, 'RUB'), 2100);
+  assert.equal(convertPrice(-10, 'RUB'), 0);
+
+  assert.equal(formatPriceBYN(70), '70 BYN');
+  assert.equal(formatPrice(70, 'BYN'), '70 BYN');
+  assert.match(formatPrice(70, 'RUB'), /^2[\s\u00a0]100 RUB$/);
+
+  assert.equal(formatOrderPriceLabel(70, 'BYN'), '70 BYN');
+  assert.match(formatOrderPriceLabel(70, 'RUB'), /^2[\s\u00a0]100 RUB \(70 BYN\)$/);
 });

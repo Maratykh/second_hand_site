@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowRight, Minus, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { BRAND_INFO, CATEGORY_LABELS } from '../types/store';
-import { formatPriceBYN } from '../utils/storeLogic';
+import { formatPrice } from '../utils/storeLogic';
 import { SafeImage } from '../components/SafeImage';
 import type { AppRoute } from '../components/Header';
 
@@ -11,7 +11,7 @@ interface CartPageProps {
 }
 
 export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
-  const { cart, cartSummary, updateCartQty, removeFromCart, clearCart } = useStore();
+  const { cart, cartSummary, updateCartQty, removeFromCart, clearCart, currency } = useStore();
 
   if (cart.length === 0) {
     return (
@@ -91,7 +91,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                   {item.title}
                 </a>
                 <p className="font-mono tabular-nums text-sm text-[#A3E635]">
-                  {formatPriceBYN(item.price)}
+                  {formatPrice(item.price, currency)}
                 </p>
               </div>
 
@@ -149,7 +149,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
             <div className="flex justify-between text-base font-semibold pt-2 border-t border-zinc-800/60">
               <span className="text-white">К оплате</span>
               <span className="font-mono tabular-nums text-[#A3E635]" data-testid="cart-total">
-                {formatPriceBYN(cartSummary.totalAmount)}
+                {formatPrice(cartSummary.totalAmount, currency)}
               </span>
             </div>
           </div>

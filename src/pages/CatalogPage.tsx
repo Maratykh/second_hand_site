@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import type { ProductCategory, ProductSize } from '../types/store';
 import { ALL_SIZES, CATEGORY_LABELS, CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, PRODUCT_CATEGORIES, SHOE_SIZES } from '../types/store';
 import { ProductCard } from '../components/ProductCard';
+import { BYN_TO_RUB_RATE, convertPrice } from '../utils/storeLogic';
 import type { AppRoute } from '../components/Header';
 
 interface CatalogPageProps {
@@ -19,7 +20,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   initialInStock,
   onNavigate,
 }) => {
-  const { products, productsLoading, isAdmin } = useStore();
+  const { products, productsLoading, isAdmin, currency } = useStore();
 
   const validInitialCat: ProductCategory | 'all' = PRODUCT_CATEGORIES.some(
     (c) => c.key === initialCategory
@@ -41,6 +42,28 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     initialInStock === true ? 'inStock' : 'all'
   );
   const [visibleLimit, setVisibleLimit] = useState(48);
+
+  const prevCurrencyRef = React.useRef(currency);
+  React.useEffect(() => {
+    const prev = prevCurrencyRef.current;
+    if (prev === currency) return;
+    prevCurrencyRef.current = currency;
+
+    const convertInput = (raw: string): string => {
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      const val = parseFloat(trimmed);
+      if (!Number.isFinite(val)) return '';
+      if (currency === 'RUB') {
+        return String(Math.round(val * BYN_TO_RUB_RATE));
+      }
+      const byn = Math.round((val / BYN_TO_RUB_RATE) * 10) / 10;
+      return String(byn);
+    };
+
+    setMinPrice((cur) => convertInput(cur));
+    setMaxPrice((cur) => convertInput(cur));
+  }, [currency]);
 
   const handleSelectCategory = (newCat: ProductCategory | 'all') => {
     setCategory(newCat);
@@ -111,17 +134,17 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       result = result.filter((p) => p.sizes.some((sz) => selectedSizes.includes(sz)));
     }
 
-    // Price Filter (Min and/or Max BYN)
+    // Price Filter (Min and/or Max in active display currency)
     if (minPrice.trim() !== '') {
       const min = parseFloat(minPrice);
       if (!isNaN(min)) {
-        result = result.filter((p) => p.price >= min);
+        result = result.filter((p) => convertPrice(p.price, currency) >= min);
       }
     }
     if (maxPrice.trim() !== '') {
       const max = parseFloat(maxPrice);
       if (!isNaN(max)) {
-        result = result.filter((p) => p.price <= max);
+        result = result.filter((p) => convertPrice(p.price, currency) <= max);
       }
     }
 
@@ -150,7 +173,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     }
 
     return result;
-  }, [products, category, subCategory, selectedSizes, minPrice, maxPrice, stockFilter, search, sort]);
+  }, [products, category, subCategory, selectedSizes, minPrice, maxPrice, stockFilter, search, sort, currency]);
 
   // Reset pagination limit when filters change
   React.useEffect(() => {
@@ -159,6 +182,13 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   const inStockCount = useMemo(() => products.filter((p) => p.inStock).length, [products]);
   const soldCount = useMemo(() => products.filter((p) => !p.inStock).length, [products]);
+
+  const priceMultiplier = currency === 'RUB' ? BYN_TO_RUB_RATE : 1;
+  const priceTier1 = String(50 * priceMultiplier);
+  const priceTier2 = String(100 * priceMultiplier);
+  const pricePlaceholderMax = String(340 * priceMultiplier);
+  const priceTier1Label = currency === 'RUB' ? '1 500' : '50';
+  const priceTier2Label = currency === 'RUB' ? '3 000' : '100';
 
   const resetFilters = () => {
     setCategory('all');
@@ -435,7 +465,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
           {/* Row 2: Price Range Filter & Presets */}
           <div className="pt-3 border-t border-zinc-800/60 flex flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-zinc-400">Цена (BYN):</span>
+            <span className="text-xs font-medium text-zinc-400">Цена ({currency}):</span>
 
             <div className="flex items-center gap-2">
               <div className="flex items-center bg-[#09090B] border border-zinc-800 px-2.5 py-1 focus-within:border-[#A3E635]">
@@ -443,11 +473,11 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                 <input
                   type="number"
                   min="0"
-                  max="1000"
+                  max={currency === 'RUB' ? 100000 : 10000}
                   placeholder="0"
                   value={minPrice}
                   onChange={(e) => setMinPrice(e.target.value)}
-                  className="w-14 bg-transparent text-xs text-white focus:outline-none font-mono"
+                  className="w-16 bg-transparent text-xs text-white focus:outline-none font-mono"
                 />
               </div>
 
@@ -458,11 +488,11 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                 <input
                   type="number"
                   min="0"
-                  max="1000"
-                  placeholder="340"
+                  max={currency === 'RUB' ? 100000 : 10000}
+                  placeholder={pricePlaceholderMax}
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(e.target.value)}
-                  className="w-14 bg-transparent text-xs text-white focus:outline-none font-mono"
+                  className="w-16 bg-transparent text-xs text-white focus:outline-none font-mono"
                 />
               </div>
             </div>
@@ -471,36 +501,36 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             <div className="flex flex-wrap items-center gap-1.5 ml-0 sm:ml-2">
               <button
                 type="button"
-                onClick={() => handlePricePreset('', '50')}
+                onClick={() => handlePricePreset('', priceTier1)}
                 className={`px-2.5 py-1 text-xs font-mono transition-colors cursor-pointer ${
-                  minPrice === '' && maxPrice === '50'
+                  minPrice === '' && maxPrice === priceTier1
                     ? 'bg-[#A3E635] text-[#09090B] font-bold'
                     : 'bg-[#18181B] text-zinc-400 hover:text-white border border-zinc-800'
                 }`}
               >
-                до 50 BYN
+                до {priceTier1Label} {currency}
               </button>
               <button
                 type="button"
-                onClick={() => handlePricePreset('50', '100')}
+                onClick={() => handlePricePreset(priceTier1, priceTier2)}
                 className={`px-2.5 py-1 text-xs font-mono transition-colors cursor-pointer ${
-                  minPrice === '50' && maxPrice === '100'
+                  minPrice === priceTier1 && maxPrice === priceTier2
                     ? 'bg-[#A3E635] text-[#09090B] font-bold'
                     : 'bg-[#18181B] text-zinc-400 hover:text-white border border-zinc-800'
                 }`}
               >
-                50 – 100 BYN
+                {priceTier1Label} – {priceTier2Label} {currency}
               </button>
               <button
                 type="button"
-                onClick={() => handlePricePreset('100', '')}
+                onClick={() => handlePricePreset(priceTier2, '')}
                 className={`px-2.5 py-1 text-xs font-mono transition-colors cursor-pointer ${
-                  minPrice === '100' && maxPrice === ''
+                  minPrice === priceTier2 && maxPrice === ''
                     ? 'bg-[#A3E635] text-[#09090B] font-bold'
                     : 'bg-[#18181B] text-zinc-400 hover:text-white border border-zinc-800'
                 }`}
               >
-                от 100 BYN
+                от {priceTier2Label} {currency}
               </button>
               {(minPrice !== '' || maxPrice !== '') && (
                 <button

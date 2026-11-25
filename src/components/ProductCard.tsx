@@ -3,7 +3,7 @@ import { Check, CheckCircle2, Edit3, Heart, MessageCircle, Ruler, Trash2, XCircl
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types/store';
 import { BRAND_INFO, CATEGORY_LABELS } from '../types/store';
-import { formatPriceBYN } from '../utils/storeLogic';
+import { formatOrderPriceLabel, formatPrice } from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
 import { ScrollReveal } from './ScrollReveal';
 
@@ -14,16 +14,25 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, index = 0 }) => {
-  const { fittingIds, toggleFitting, wishlistIds, toggleWishlist, isAdmin, setProductInStock, deleteProduct } =
-    useStore();
+  const {
+    fittingIds,
+    toggleFitting,
+    wishlistIds,
+    toggleWishlist,
+    isAdmin,
+    setProductInStock,
+    deleteProduct,
+    currency,
+  } = useStore();
 
   const isFitting = fittingIds.includes(product.id);
   const isWishlisted = wishlistIds.includes(product.id);
   const displayTitle = product.title.trim() || 'Винтажная позиция';
   const delayMs = Math.min((index % 4) * 65, 195);
+  const orderPriceText = formatOrderPriceLabel(product.price, currency);
 
   const orderTelegramUrl = `${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
-    `Привет! Хочу заказать: ${displayTitle} (${product.sizes.join(', ') || 'размер не указан'}, ${product.price} BYN).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
+    `Привет! Хочу заказать: ${displayTitle} (${product.sizes.join(', ') || 'размер не указан'}, ${orderPriceText}).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
   )}`;
 
   const handleToggleStock = async (e: React.MouseEvent) => {
@@ -132,7 +141,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, ind
           <div className="space-y-3 pt-3 border-t border-zinc-800/70">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-mono tabular-nums text-base sm:text-lg font-bold text-[#A3E635]">
-                {formatPriceBYN(product.price)}
+                {formatPrice(product.price, currency)}
               </span>
               <span className="font-mono text-xs text-zinc-400 truncate">
                 {product.sizes.join(' / ')}{product.category === 'shoes' && !product.sizes.join(' ').includes('EU') ? ' EU' : ''}
@@ -153,7 +162,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, ind
             ) : (
               <a
                 href={`${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
-                  `Привет! Интересует похожая вещь на эту (уже продана): ${displayTitle} (${product.price} BYN). Есть ли похожее в шоуруме?\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
+                  `Привет! Интересует похожая вещь на эту (уже продана): ${displayTitle} (${orderPriceText}). Есть ли похожее в шоуруме?\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"

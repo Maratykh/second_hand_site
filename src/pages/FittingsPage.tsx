@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { BRAND_INFO, CATEGORY_LABELS } from '../types/store';
-import { formatMeasurementValue, formatPriceBYN } from '../utils/storeLogic';
+import { formatMeasurementValue, formatOrderPriceLabel, formatPrice } from '../utils/storeLogic';
 import { SafeImage } from '../components/SafeImage';
 import type { AppRoute } from '../components/Header';
 import zombieSuitUrl from '../assets/images/zombie_suit.webp';
@@ -34,6 +34,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({
     wishlistIds,
     toggleWishlist,
     clearWishlist,
+    currency,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'fittings' | 'favorites'>(initialTab);
@@ -223,7 +224,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({
 
                         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                           <span className="font-mono tabular-nums text-base font-semibold text-[#A3E635]">
-                            {formatPriceBYN(product.price)}
+                            {formatPrice(product.price, currency)}
                           </span>
                           <span className="font-mono text-xs text-zinc-400">
                             Размер: {product.sizes.join(' / ')}
@@ -268,7 +269,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({
                       {product.inStock ? (
                         <a
                           href={`${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
-                            `Привет! Хочу заказать из списка примерок: ${product.title} (${defaultSize}, ${product.price} BYN).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
+                            `Привет! Хочу заказать из списка примерок: ${product.title} (${defaultSize}, ${formatOrderPriceLabel(product.price, currency)}).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -280,7 +281,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({
                       ) : (
                         <a
                           href={`${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
-                            `Привет! Интересует похожая вещь (в примерках отмечена как проданная): ${product.title} (была за ${product.price} BYN). Есть ли что-то похожее в шоуруме?\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
+                            `Привет! Интересует похожая вещь (в примерках отмечена как проданная): ${product.title} (была за ${formatOrderPriceLabel(product.price, currency)}). Есть ли что-то похожее в шоуруме?\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -388,7 +389,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({
                           {product.title.trim() || 'Винтажная позиция'}
                         </a>
                         <p className="font-mono tabular-nums text-sm font-semibold text-[#A3E635]">
-                          {formatPriceBYN(product.price)}
+                          {formatPrice(product.price, currency)}
                         </p>
                       </div>
 
@@ -409,7 +410,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({
                         {product.inStock ? (
                           <a
                             href={`${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
-                              `Привет! Хочу заказать из избранного: ${product.title} (${defaultSize}, ${product.price} BYN).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
+                              `Привет! Хочу заказать из избранного: ${product.title} (${defaultSize}, ${formatOrderPriceLabel(product.price, currency)}).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"
@@ -421,7 +422,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({
                         ) : (
                           <a
                             href={`${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
-                              `Привет! Интересует похожая вещь на эту (продана): ${product.title} (${product.price} BYN).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
+                              `Привет! Интересует похожая вещь на эту (продана): ${product.title} (${formatOrderPriceLabel(product.price, currency)}).\nТовар: https://lavkazombie.vercel.app/#/product/${product.id}`
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"

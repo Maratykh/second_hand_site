@@ -1,6 +1,7 @@
 import type {
   CartItem,
   CheckoutFormInput,
+  CurrencyCode,
   Product,
   ProductCategory,
   ProductMeasurements,
@@ -179,9 +180,27 @@ export function calculateCartSummary(cart: CartItem[]): {
   );
 }
 
+export const BYN_TO_RUB_RATE = 30;
+
+export function convertPrice(amountByn: number, currency: CurrencyCode = 'BYN'): number {
+  const safe = Number.isFinite(amountByn) ? Math.max(0, amountByn) : 0;
+  return currency === 'RUB' ? Math.round(safe * BYN_TO_RUB_RATE) : safe;
+}
+
+export function formatPrice(amountByn: number, currency: CurrencyCode = 'BYN'): string {
+  return `${convertPrice(amountByn, currency).toLocaleString('ru-RU')} ${currency}`;
+}
+
 export function formatPriceBYN(amount: number): string {
-  const safe = Number.isFinite(amount) ? Math.max(0, amount) : 0;
-  return `${safe.toLocaleString('ru-RU')} BYN`;
+  return formatPrice(amount, 'BYN');
+}
+
+export function formatOrderPriceLabel(amountByn: number, currency: CurrencyCode = 'BYN'): string {
+  const safe = Number.isFinite(amountByn) ? Math.max(0, amountByn) : 0;
+  if (currency === 'RUB') {
+    return `${formatPrice(safe, 'RUB')} (${formatPrice(safe, 'BYN')})`;
+  }
+  return formatPrice(safe, 'BYN');
 }
 
 export interface CheckoutValidationErrors {
