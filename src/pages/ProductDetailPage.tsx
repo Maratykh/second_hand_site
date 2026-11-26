@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -489,114 +490,117 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       </div>
 
       {/* Fullscreen HD Gallery Modal */}
-      {isGalleryOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col justify-between p-4 sm:p-6 select-none"
-          onClick={() => setIsGalleryOpen(false)}
-        >
-          {/* Top Bar */}
+      {isGalleryOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="flex items-center justify-between text-white border-b border-zinc-800 pb-3"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[70] bg-black/95 backdrop-blur-md flex flex-col justify-between p-4 sm:p-6 select-none"
+            onClick={() => setIsGalleryOpen(false)}
           >
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-xs font-bold text-[#A3E635] px-2.5 py-1 bg-[#A3E635]/15 border border-[#A3E635]/30">
-                HD Оригинал
-              </span>
-              <p className="font-semibold text-sm truncate max-w-[200px] sm:max-w-md text-white">
-                {product.title}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-4">
-              {product.images.length > 1 && (
-                <span className="font-mono text-xs text-zinc-400">
-                  {selectedImageIdx + 1} / {product.images.length}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsGalleryOpen(false)}
-                className="p-1.5 text-zinc-400 hover:text-white bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors cursor-pointer"
-                aria-label="Закрыть галерею"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Central Image with Navigation */}
-          <div
-            className="flex-1 flex items-center justify-center relative my-4 min-h-0"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {product.images.length > 1 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedImageIdx(
-                    (prev) => (prev - 1 + product.images.length) % product.images.length
-                  )
-                }
-                className="absolute left-2 sm:left-4 z-20 p-2 sm:p-3 bg-black/75 hover:bg-[#A3E635] hover:text-[#09090B] text-white border border-zinc-700 transition-colors cursor-pointer"
-                aria-label="Предыдущее фото"
-              >
-                <ChevronLeft className="w-6 h-6" />
-              </button>
-            )}
-
-            <img
-              src={zoomImageSrc}
-              referrerPolicy="no-referrer"
-              alt={product.title}
-              onError={(e) => {
-                if (baseImageSrc && e.currentTarget.src !== baseImageSrc) {
-                  e.currentTarget.src = baseImageSrc;
-                }
-              }}
-              className="max-h-[75vh] max-w-[92vw] object-contain shadow-2xl transition-all duration-200"
-            />
-
-            {product.images.length > 1 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedImageIdx((prev) => (prev + 1) % product.images.length)
-                }
-                className="absolute right-2 sm:right-4 z-20 p-2 sm:p-3 bg-black/75 hover:bg-[#A3E635] hover:text-[#09090B] text-white border border-zinc-700 transition-colors cursor-pointer"
-                aria-label="Следующее фото"
-              >
-                <ChevronRight className="w-6 h-6" />
-              </button>
-            )}
-          </div>
-
-          {/* Bottom Thumbnails */}
-          {product.images.length > 1 && (
+            {/* Top Bar */}
             <div
-              className="flex items-center justify-center gap-2 overflow-x-auto py-2"
+              className="flex items-center justify-between text-white border-b border-zinc-800 pb-3"
               onClick={(e) => e.stopPropagation()}
             >
-              {product.images.map((img, idx) => (
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-xs font-bold text-[#A3E635] px-2.5 py-1 bg-[#A3E635]/15 border border-[#A3E635]/30">
+                  HD Оригинал
+                </span>
+                <p className="font-semibold text-sm truncate max-w-[200px] sm:max-w-md text-white">
+                  {product.title}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-4">
+                {product.images.length > 1 && (
+                  <span className="font-mono text-xs text-zinc-400">
+                    {selectedImageIdx + 1} / {product.images.length}
+                  </span>
+                )}
                 <button
-                  key={`${img}-${idx}`}
                   type="button"
-                  onClick={() => setSelectedImageIdx(idx)}
-                  className={`w-12 h-16 bg-[#141417] border overflow-hidden cursor-pointer shrink-0 transition-colors ${
-                    idx === selectedImageIdx
-                      ? 'border-[#A3E635] ring-1 ring-[#A3E635]'
-                      : 'border-zinc-800 opacity-60 hover:opacity-100'
-                  }`}
+                  onClick={() => setIsGalleryOpen(false)}
+                  className="p-2 text-zinc-300 hover:text-white bg-zinc-900 border border-zinc-700 hover:border-[#A3E635] transition-colors cursor-pointer"
+                  aria-label="Закрыть галерею"
                 >
-                  <img src={img} referrerPolicy="no-referrer" alt="" className="w-full h-full object-cover" />
+                  <X className="w-5 h-5" />
                 </button>
-              ))}
+              </div>
             </div>
-          )}
-        </div>
-      )}
+
+            {/* Central Image with Navigation */}
+            <div
+              className="flex-1 flex items-center justify-center relative my-4 min-h-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {product.images.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedImageIdx(
+                      (prev) => (prev - 1 + product.images.length) % product.images.length
+                    )
+                  }
+                  className="absolute left-2 sm:left-4 z-20 p-2 sm:p-3 bg-black/75 hover:bg-[#A3E635] hover:text-[#09090B] text-white border border-zinc-700 transition-colors cursor-pointer"
+                  aria-label="Предыдущее фото"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </button>
+              )}
+
+              <img
+                src={zoomImageSrc}
+                referrerPolicy="no-referrer"
+                alt={product.title}
+                onError={(e) => {
+                  if (baseImageSrc && e.currentTarget.src !== baseImageSrc) {
+                    e.currentTarget.src = baseImageSrc;
+                  }
+                }}
+                className="max-h-[75vh] max-w-[92vw] object-contain shadow-2xl transition-all duration-200"
+              />
+
+              {product.images.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedImageIdx((prev) => (prev + 1) % product.images.length)
+                  }
+                  className="absolute right-2 sm:right-4 z-20 p-2 sm:p-3 bg-black/75 hover:bg-[#A3E635] hover:text-[#09090B] text-white border border-zinc-700 transition-colors cursor-pointer"
+                  aria-label="Следующее фото"
+                >
+                  <ChevronRight className="w-6 h-6" />
+                </button>
+              )}
+            </div>
+
+            {/* Bottom Thumbnails */}
+            {product.images.length > 1 && (
+              <div
+                className="flex items-center justify-center gap-2 overflow-x-auto py-2"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {product.images.map((img, idx) => (
+                  <button
+                    key={`${img}-${idx}`}
+                    type="button"
+                    onClick={() => setSelectedImageIdx(idx)}
+                    className={`w-12 h-16 bg-[#141417] border overflow-hidden cursor-pointer shrink-0 transition-colors ${
+                      idx === selectedImageIdx
+                        ? 'border-[#A3E635] ring-1 ring-[#A3E635]'
+                        : 'border-zinc-800 opacity-60 hover:opacity-100'
+                    }`}
+                  >
+                    <img src={img} referrerPolicy="no-referrer" alt="" className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
