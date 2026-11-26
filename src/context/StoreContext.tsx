@@ -1493,6 +1493,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       let docExistsInProducts =
         Boolean(existingFeedEntry) ||
+        Boolean(existingId && /^(prod_|draft_)/.test(existingId) && productOverrides[existingId]) ||
         adminFirestoreProducts.some((p) => p.id === productId) ||
         publishedFirestoreProducts.some((p) => p.id === productId);
 
@@ -1671,6 +1672,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [
       adminFirestoreProducts,
       publishedFirestoreProducts,
+      productOverrides,
       prepareImagesForBatch,
       commitCatalogBatch,
       showToast,
