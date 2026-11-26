@@ -1430,7 +1430,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
               </h2>
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              В каталоге загружено <strong className="text-white">{adminProducts.length} позиций</strong> из архива ВК. Вы можете экспортировать их в файл или сбросить статусы.
+              В каталоге загружено <strong className="text-white">{adminProducts.length} позиций</strong>. Проданные товары автоматически удаляются вместе со своими фото через <strong className="text-white">14 дней</strong> после отметки «Продано», чтобы не занимать место в базе.
             </p>
 
             <div className="space-y-3 pt-2">

@@ -62,6 +62,7 @@ import {
   buildFeedProductList,
   decodeFeedItems,
   decodeFirestoreValue,
+  findExpiredSoldProductIds,
   selectFeedShardForProduct,
   uploadImageViaApiEndpoint,
   type FeedProductEntry,
@@ -322,7 +323,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [firestoreCustomProducts, setFirestoreCustomProducts] = useState<Product[]>([]);
   const [deployedCustomProducts, setDeployedCustomProducts] = useState<Product[]>([]);
+  const [soldTimestamps, setSoldTimestamps] = useState<Record<string, number>>({});
   const hasRemoteCatalogRef = useRef(false);
+  const autoPurgeRanRef = useRef(false);
 
   const [feedItemsMap, setFeedItemsMap] = useState<Record<string, FeedProductEntry>>(() => {
     try {
@@ -440,6 +443,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setFirestoreCustomProducts(Object.values(data.customProducts) as Product[]);
     } else {
       setFirestoreCustomProducts([]);
+    }
+    if (data.soldTimestamps && typeof data.soldTimestamps === 'object') {
+      const nextSold: Record<string, number> = {};
+      for (const [k, v] of Object.entries(data.soldTimestamps as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          nextSold[k] = v;
+        }
+      }
+      setSoldTimestamps(nextSold);
+    } else {
+      setSoldTimestamps({});
     }
   }, []);
 
@@ -1532,6 +1546,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             stockOverrides: {
               [productId]: firestorePayload.inStock,
             },
+            soldTimestamps: {
+              [productId]: firestorePayload.inStock
+                ? deleteField()
+                : (soldTimestamps[productId] || nowMs),
+            },
             productOverrides: {
               [productId]:
                 targetStatus === 'published'
@@ -1618,6 +1637,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return next;
       });
 
+      setSoldTimestamps((prev) => {
+        const next = { ...prev };
+        if (firestorePayload.inStock) delete next[productId];
+        else if (!next[productId]) next[productId] = nowMs;
+        return next;
+      });
+
       setProductOverrides((prev) => {
         const next = { ...prev };
         if (targetStatus === 'published') {
@@ -1666,6 +1692,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       adminFirestoreProducts,
       publishedFirestoreProducts,
       productOverrides,
+      soldTimestamps,
       prepareImagesForBatch,
       commitCatalogBatch,
       showToast,
@@ -1819,11 +1846,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const setProductInStock = useCallback(
     async (productId: string, inStock: boolean) => {
       const prevValue = stockOverrides[productId];
+      const prevSoldTs = soldTimestamps[productId];
+      const nowMs = Date.now();
       setStockOverrides((prev) => {
         const next = { ...prev, [productId]: inStock };
         try {
           window.localStorage.setItem(LOCAL_STOCK_OVERRIDES_KEY, JSON.stringify(next));
         } catch {}
+        return next;
+      });
+      setSoldTimestamps((prev) => {
+        const next = { ...prev };
+        if (inStock) delete next[productId];
+        else next[productId] = nowMs;
         return next;
       });
 
@@ -1834,6 +1869,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             {
               stockOverrides: {
                 [productId]: inStock,
+              },
+              soldTimestamps: {
+                [productId]: inStock ? deleteField() : nowMs,
               },
               updatedAt: serverTimestamp(),
             },
@@ -1851,11 +1889,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {}
           return next;
         });
+        setSoldTimestamps((prev) => {
+          const next = { ...prev };
+          if (prevSoldTs === undefined) delete next[productId];
+          else next[productId] = prevSoldTs;
+          return next;
+        });
         showToast('Не удалось сохранить в облако. Проверьте интернет или авторизацию.');
         throw err;
       }
     },
-    [stockOverrides, commitCatalogBatch, showToast]
+    [stockOverrides, soldTimestamps, commitCatalogBatch, showToast]
   );
 
   const resetAllStockOverrides = useCallback(async () => {
@@ -1864,111 +1908,171 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         doc(db, 'metadata', 'catalog_state'),
         {
           stockOverrides: {},
+          soldTimestamps: {},
           updatedAt: serverTimestamp(),
         },
-        { mergeFields: ['stockOverrides', 'updatedAt'] }
+        { mergeFields: ['stockOverrides', 'soldTimestamps', 'updatedAt'] }
       );
     });
     setStockOverrides({});
+    setSoldTimestamps({});
     try {
       window.localStorage.removeItem(LOCAL_STOCK_OVERRIDES_KEY);
     } catch {}
     showToast('Все отметки «Продано» сброшены для всех пользователей');
   }, [commitCatalogBatch, showToast]);
 
-  const deleteProduct = useCallback(
-    async (productId: string) => {
-      const targetItem = adminProductsRef.current.find((p) => p.id === productId);
-      const targetPhotoIds = (targetItem?.images || [])
-        .map((url) => extractApiPhotoId(url))
-        .filter((id): id is string => Boolean(id));
-
+  const purgeProductsByIds = useCallback(
+    async (productIds: string[]) => {
+      if (productIds.length === 0) return;
+      const targetSet = new Set(productIds);
       const stillReferencedPhotoIds = new Set<string>();
-      if (targetPhotoIds.length > 0) {
-        for (const other of adminProductsRef.current) {
-          if (other.id === productId) continue;
-          for (const url of other.images || []) {
-            const pid = extractApiPhotoId(url);
-            if (pid) stillReferencedPhotoIds.add(pid);
-          }
+      for (const other of adminProductsRef.current) {
+        if (targetSet.has(other.id)) continue;
+        for (const url of other.images || []) {
+          const pid = extractApiPhotoId(url);
+          if (pid) stillReferencedPhotoIds.add(pid);
         }
       }
 
-      const photoIdsToDelete = targetPhotoIds.filter((pid) => !stillReferencedPhotoIds.has(pid));
-      const inOverflow = Boolean(feedOverflowMapRef.current[productId]);
-      const inPrimary = Boolean(feedItemsMapRef.current[productId]);
+      const CHUNK_SIZE = 35;
+      for (let i = 0; i < productIds.length; i += CHUNK_SIZE) {
+        const chunkIds = productIds.slice(i, i + CHUNK_SIZE);
+        const stockDel: Record<string, unknown> = {};
+        const overrideDel: Record<string, unknown> = {};
+        const soldDel: Record<string, unknown> = {};
+        const primaryDel: Record<string, unknown> = {};
+        const overflowDel: Record<string, unknown> = {};
+        const photoIdsToDelete: string[] = [];
 
-      await commitCatalogBatch((batch) => {
-        batch.set(
-          doc(db, 'metadata', 'catalog_state'),
-          {
-            deletedIds: arrayUnion(productId),
-            stockOverrides: { [productId]: deleteField() },
-            productOverrides: { [productId]: deleteField() },
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-        if (inPrimary || !inOverflow) {
+        for (const pid of chunkIds) {
+          stockDel[pid] = deleteField();
+          overrideDel[pid] = deleteField();
+          soldDel[pid] = deleteField();
+          if (feedOverflowMapRef.current[pid]) overflowDel[pid] = deleteField();
+          if (feedItemsMapRef.current[pid] || !feedOverflowMapRef.current[pid]) {
+            primaryDel[pid] = deleteField();
+          }
+          const item = adminProductsRef.current.find((p) => p.id === pid);
+          for (const url of item?.images || []) {
+            const photoId = extractApiPhotoId(url);
+            if (photoId && !stillReferencedPhotoIds.has(photoId)) {
+              photoIdsToDelete.push(photoId);
+              stillReferencedPhotoIds.add(photoId);
+            }
+          }
+        }
+
+        await commitCatalogBatch((batch) => {
           batch.set(
-            doc(db, 'metadata', 'catalog_feed'),
+            doc(db, 'metadata', 'catalog_state'),
             {
-              items: { [productId]: deleteField() },
+              deletedIds: arrayUnion(...chunkIds),
+              stockOverrides: stockDel,
+              productOverrides: overrideDel,
+              soldTimestamps: soldDel,
               updatedAt: serverTimestamp(),
             },
             { merge: true }
           );
-        }
-        if (inOverflow) {
-          batch.set(
-            doc(db, 'metadata', 'catalog_feed_2'),
-            {
-              items: { [productId]: deleteField() },
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          );
-        }
-        batch.delete(doc(db, 'products', productId));
-        for (const photoId of photoIdsToDelete) {
-          batch.delete(doc(db, 'product_photos', photoId));
-        }
-      });
+          if (Object.keys(primaryDel).length > 0) {
+            batch.set(
+              doc(db, 'metadata', 'catalog_feed'),
+              { items: primaryDel, updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+          }
+          if (Object.keys(overflowDel).length > 0) {
+            batch.set(
+              doc(db, 'metadata', 'catalog_feed_2'),
+              { items: overflowDel, updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+          }
+          for (const pid of chunkIds) {
+            batch.delete(doc(db, 'products', pid));
+          }
+          for (const photoId of photoIdsToDelete) {
+            batch.delete(doc(db, 'product_photos', photoId));
+          }
+        });
+      }
 
       setFeedItemsMap((prev) => {
-        if (!prev[productId]) return prev;
+        let changed = false;
         const next = { ...prev };
-        delete next[productId];
+        for (const pid of productIds) {
+          if (pid in next) {
+            delete next[pid];
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
         try {
           window.localStorage.setItem(LOCAL_FEED_KEY, JSON.stringify(next));
         } catch {}
         return next;
       });
       setFeedOverflowMap((prev) => {
-        if (!prev[productId]) return prev;
+        let changed = false;
         const next = { ...prev };
-        delete next[productId];
-        return next;
+        for (const pid of productIds) {
+          if (pid in next) {
+            delete next[pid];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
       });
       setCustomProducts((prev) => {
-        const next = prev.filter((p) => p.id !== productId);
+        const next = prev.filter((p) => !targetSet.has(p.id));
+        if (next.length === prev.length) return prev;
         try {
           window.localStorage.setItem(LOCAL_CUSTOM_PRODUCTS_KEY, JSON.stringify(next));
         } catch {}
         return next;
       });
-      setPublishedFirestoreProducts((prev) => prev.filter((p) => p.id !== productId));
+      setPublishedFirestoreProducts((prev) => prev.filter((p) => !targetSet.has(p.id)));
+      setSoldTimestamps((prev) => {
+        const next = { ...prev };
+        for (const pid of productIds) delete next[pid];
+        return next;
+      });
       setDeletedIds((prev) => {
-        const next = Array.from(new Set([...prev, productId]));
+        const next = Array.from(new Set([...prev, ...productIds]));
         try {
           window.localStorage.setItem(LOCAL_DELETED_KEY, JSON.stringify(next));
         } catch {}
         return next;
       });
+    },
+    [commitCatalogBatch]
+  );
+
+  const deleteProduct = useCallback(
+    async (productId: string) => {
+      await purgeProductsByIds([productId]);
       showToast('Товар удалён из каталога для всех пользователей');
     },
-    [commitCatalogBatch, showToast]
+    [purgeProductsByIds, showToast]
   );
+
+  useEffect(() => {
+    if (!isAdmin || productsLoading || !hasRemoteCatalogRef.current || autoPurgeRanRef.current) {
+      return;
+    }
+    const expiredIds = findExpiredSoldProductIds(adminProductsRef.current, soldTimestamps);
+    autoPurgeRanRef.current = true;
+    if (expiredIds.length === 0) return;
+
+    void purgeProductsByIds(expiredIds)
+      .then(() => {
+        showToast(`Автоочистка: удалено ${expiredIds.length} проданных позиций (старше 14 дней)`);
+      })
+      .catch(() => {
+        autoPurgeRanRef.current = false;
+      });
+  }, [isAdmin, productsLoading, soldTimestamps, purgeProductsByIds, showToast]);
 
   const uploadProductImage = useCallback(
     async (file: File, options?: { maxDim?: number; quality?: number }): Promise<string> => {

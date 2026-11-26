@@ -96,6 +96,24 @@ export function selectFeedShardForProduct(
   return 'catalog_feed';
 }
 
+export const SOLD_RETENTION_DAYS = 14;
+export const SOLD_RETENTION_MS = SOLD_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export function findExpiredSoldProductIds(
+  products: Product[],
+  soldTimestamps: Record<string, number>,
+  nowMs = Date.now(),
+  retentionMs = SOLD_RETENTION_MS
+): string[] {
+  return products
+    .filter((p) => {
+      if (p.inStock) return false;
+      const soldAt = soldTimestamps[p.id];
+      return typeof soldAt === 'number' && Number.isFinite(soldAt) && nowMs - soldAt >= retentionMs;
+    })
+    .map((p) => p.id);
+}
+
 export async function uploadImageViaApiEndpoint(
   adminHash: string,
   dataUrl: string

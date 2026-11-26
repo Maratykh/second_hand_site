@@ -4,7 +4,9 @@ import {
   buildFeedProductList,
   decodeFeedItems,
   decodeFirestoreValue,
+  findExpiredSoldProductIds,
   selectFeedShardForProduct,
+  SOLD_RETENTION_MS,
 } from './catalogSync.ts';
 
 test('decodeFirestoreValue decodes nested REST maps, arrays, numbers, and timestamps', () => {
@@ -93,4 +95,22 @@ test('selectFeedShardForProduct routes overflow only when primary shard exceeds 
   });
   assert.equal(selectFeedShardForProduct('p_new', smallMap, {}), 'catalog_feed');
   assert.equal(selectFeedShardForProduct('p_in_overflow', smallMap, { p_in_overflow: smallMap.p1 }), 'catalog_feed_2');
+});
+
+test('findExpiredSoldProductIds returns only out-of-stock items sold >= 14 days ago', () => {
+  const now = 1_800_000_000_000;
+  const products = [
+    { id: 'in-stock', inStock: true },
+    { id: 'sold-recent', inStock: false },
+    { id: 'sold-expired', inStock: false },
+    { id: 'sold-no-ts', inStock: false },
+  ] as unknown as Parameters<typeof findExpiredSoldProductIds>[0];
+
+  const soldTimestamps = {
+    'in-stock': now - SOLD_RETENTION_MS - 10_000,
+    'sold-recent': now - SOLD_RETENTION_MS + 60_000,
+    'sold-expired': now - SOLD_RETENTION_MS,
+  };
+
+  assert.deepEqual(findExpiredSoldProductIds(products, soldTimestamps, now), ['sold-expired']);
 });
