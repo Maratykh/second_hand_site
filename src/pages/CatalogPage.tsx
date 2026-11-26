@@ -40,7 +40,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const [search, setSearch] = useState(initialSearch);
   const [sort, setSort] = useState<'newest' | 'price-asc' | 'price-desc'>('newest');
   const [stockFilter, setStockFilter] = useState<'all' | 'inStock' | 'sold'>(
-    initialInStock === true ? 'inStock' : 'all'
+    initialInStock === false ? 'all' : 'inStock'
   );
   const [visibleLimit, setVisibleLimit] = useState(48);
 
@@ -199,7 +199,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     setMaxPrice('');
     setSearch('');
     setSort('newest');
-    setStockFilter('all');
+    setStockFilter('inStock');
   };
 
   const hasActiveFilters =
@@ -209,7 +209,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     minPrice.trim() !== '' ||
     maxPrice.trim() !== '' ||
     search.trim().length > 0 ||
-    stockFilter !== 'all';
+    stockFilter !== 'inStock';
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
