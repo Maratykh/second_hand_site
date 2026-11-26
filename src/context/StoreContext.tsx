@@ -80,7 +80,7 @@ const LOCAL_FEED_KEY = 'zombie_catalog_feed_v1';
 const LOCAL_CUSTOM_PRODUCTS_KEY = 'zombie_custom_products_v1';
 const LOCAL_HERO_KEY = 'zombie_hero_settings_v2';
 const LOCAL_PROMO_KEY = 'zombie_promo_settings_v1';
-const LOCAL_INTEREST_KEY = 'zombie_interest_stats_v1';
+const LOCAL_INTEREST_KEY = 'zombie_interest_stats_v2';
 const LOCAL_CURRENCY_KEY = 'zombie_currency_v1';
 
 export interface HeroSettings {
@@ -816,14 +816,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const raw = window.localStorage.getItem(LOCAL_INTEREST_KEY);
       if (raw) return JSON.parse(raw);
     } catch {}
-    return {
-      'tg-1': { fittings: 18, wishlist: 34 },
-      'tg-2': { fittings: 14, wishlist: 22 },
-      'tg-3': { fittings: 11, wishlist: 19 },
-      'tg-4': { fittings: 9, wishlist: 16 },
-      'tg-5': { fittings: 15, wishlist: 27 },
-      'tg-drop2-6': { fittings: 12, wishlist: 24 },
-    };
+    return {};
   });
 
   const recordProductInterest = useCallback((productId: string, type: 'fitting' | 'wishlist') => {

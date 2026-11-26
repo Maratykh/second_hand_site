@@ -191,7 +191,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
           score,
         };
       })
-      .filter((item) => item.score > 0 || item.product.featured)
+      .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, 10);
   }, [adminProducts, interestStats]);
@@ -701,7 +701,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
                   <th className="py-3 px-4 w-16">Фото</th>
                   <th className="py-3 px-4">Название и Категория</th>
                   <th className="py-3 px-4 w-28">Цена</th>
-                  <th className="py-3 px-4 w-24">Размер</th>
+                  <th className="py-3 px-4 w-28 whitespace-nowrap">Размер</th>
                   <th className="py-3 px-4 w-44">Статус на сайте</th>
                   <th className="py-3 px-4 w-36 text-right">Действия</th>
                 </tr>
@@ -760,8 +760,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
                         <p className="font-mono text-[11px] text-zinc-500">{priceRub} RUB</p>
                       </td>
 
-                      <td className="py-3 px-4">
-                        <span className="font-mono text-xs font-semibold text-zinc-200 bg-zinc-800/80 px-2 py-0.5 border border-zinc-700/60">
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="inline-block whitespace-nowrap font-mono text-xs font-semibold text-zinc-200 bg-zinc-800/80 px-2 py-0.5 border border-zinc-700/60">
                           {(product.sizes || []).join(', ') || 'OS'}
                         </span>
                       </td>
@@ -955,7 +955,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
               </p>
 
               <div className="divide-y divide-zinc-800/80">
-                {topInterestProducts.map((item, idx) => (
+                {topInterestProducts.length === 0 ? (
+                  <p className="py-6 text-xs text-zinc-500 text-center">
+                    Пока нет данных о добавлениях в «Примерки» и «Избранное» в этом браузере.
+                  </p>
+                ) : (
+                  topInterestProducts.map((item, idx) => (
                   <div key={item.product.id} className="py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <span className="font-mono text-xs font-bold text-zinc-500 w-6 shrink-0">
@@ -1002,7 +1007,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
                       </button>
                     </div>
                   </div>
-                ))}
+                ))
+                )}
               </div>
             </div>
           </div>
