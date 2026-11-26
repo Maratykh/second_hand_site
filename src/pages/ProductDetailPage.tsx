@@ -26,6 +26,7 @@ import {
   isSeededLocalProductImage,
   resolvePreloadedHdUrl,
 } from '../utils/hdImages';
+import { CurrencyToggle } from '../components/CurrencyToggle';
 import { SafeImage } from '../components/SafeImage';
 import type { AppRoute } from '../components/Header';
 
@@ -292,9 +293,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {product.title}
             </h1>
 
-            <p className="font-mono tabular-nums text-3xl font-bold text-[#A3E635]">
-              {formatPrice(product.price, currency)}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="font-mono tabular-nums text-3xl font-bold text-[#A3E635]">
+                {formatPrice(product.price, currency)}
+              </p>
+              <CurrencyToggle />
+            </div>
           </div>
 
           {/* Admin Quick Control Box (When Logged in as Admin) */}

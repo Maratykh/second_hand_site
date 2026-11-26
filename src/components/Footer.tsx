@@ -1,5 +1,6 @@
 import React from 'react';
 import { BRAND_INFO } from '../types/store';
+import { CurrencyToggle } from './CurrencyToggle';
 import type { AppRoute } from './Header';
 
 interface FooterProps {
@@ -22,6 +23,12 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <p className="text-xs text-zinc-500 pt-1">
               {BRAND_INFO.deliverySummary}
             </p>
+            <div className="pt-2 flex items-center gap-2.5">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                Валюта:
+              </span>
+              <CurrencyToggle />
+            </div>
           </div>
 
           {/* Physical Address & Working Hours */}

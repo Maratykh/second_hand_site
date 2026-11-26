@@ -3,6 +3,7 @@ import { CheckCircle2, Clock, CornerDownRight, Search, SlidersHorizontal, X, XCi
 import { useStore } from '../context/StoreContext';
 import type { ProductCategory, ProductSize } from '../types/store';
 import { ALL_SIZES, CATEGORY_LABELS, CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, PRODUCT_CATEGORIES, SHOE_SIZES } from '../types/store';
+import { CurrencyToggle } from '../components/CurrencyToggle';
 import { ProductCard } from '../components/ProductCard';
 import { BYN_TO_RUB_RATE, convertPrice } from '../utils/storeLogic';
 import type { AppRoute } from '../components/Header';
@@ -465,7 +466,10 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
           {/* Row 2: Price Range Filter & Presets */}
           <div className="pt-3 border-t border-zinc-800/60 flex flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-zinc-400">Цена ({currency}):</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-zinc-400">Цена:</span>
+              <CurrencyToggle />
+            </div>
 
             <div className="flex items-center gap-2">
               <div className="flex items-center bg-[#09090B] border border-zinc-800 px-2.5 py-1 focus-within:border-[#A3E635]">
