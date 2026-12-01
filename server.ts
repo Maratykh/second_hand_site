@@ -247,8 +247,46 @@ async function fetchPublicVkAlbumImages(
   return { images: htmlImages, total: htmlImages.length };
 }
 
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(ip: string, key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const bucketKey = `${key}:${ip}`;
+  const current = rateBuckets.get(bucketKey);
+  if (!current || current.resetAt <= now) {
+    rateBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (current.count >= maxRequests) {
+    return false;
+  }
+  current.count += 1;
+  return true;
+}
+
 async function createServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (IS_PROD) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+  app.use('/api/', (req, res, next) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const isAdminOrProxy = req.path.startsWith('/vk/') || req.path.startsWith('/download-image');
+    const limit = isAdminOrProxy ? 30 : 300;
+    if (!checkRateLimit(ip, isAdminOrProxy ? 'api_heavy' : 'api_std', limit, 60_000)) {
+      res.status(429).json({ error: 'Слишком много запросов. Попробуйте через минуту.' });
+      return;
+    }
+    next();
+  });
   app.use(express.json({ limit: '128kb' }));
 
   app.get('/api/health', (_req, res) => {

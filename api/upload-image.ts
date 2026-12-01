@@ -18,6 +18,30 @@ const GITHUB_MEDIA_BRANCH = process.env.GITHUB_MEDIA_BRANCH || 'main';
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 const DATA_URL_RE = /^data:(image\/(?:webp|jpeg|jpg|png));base64,([A-Za-z0-9+/=]+)$/i;
 
+function hasValidImageMagicBytes(buf: Buffer, mime: string): boolean {
+  if (buf.length < 12) return false;
+  const normalized = mime.toLowerCase();
+  if (normalized === 'image/webp') {
+    return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  if (normalized === 'image/jpeg' || normalized === 'image/jpg') {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (normalized === 'image/png') {
+    return (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    );
+  }
+  return false;
+}
+
 async function verifyAdminHash(adminHash: string): Promise<boolean> {
   if (!/^[a-f0-9]{64}$/i.test(adminHash)) return false;
   const docName = `projects/${FIREBASE_PROJECT_ID}/databases/${FIREBASE_DB_ID}/documents/admin_auth/session`;
@@ -63,13 +87,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Invalid or oversized image payload' });
   }
 
+  const mime = match[1].toLowerCase();
+  const rawBase64 = match[2];
+  const decodedBytes = Buffer.from(rawBase64, 'base64');
+  if (!hasValidImageMagicBytes(decodedBytes, mime)) {
+    return res.status(400).json({ error: 'Image content does not match declared MIME type' });
+  }
+
   if (!GITHUB_TOKEN || !GITHUB_MEDIA_REPO) {
     return res.status(200).json({ uploaded: false, reason: 'use_edge_photo_proxy' });
   }
 
-  const mime = match[1].toLowerCase();
   const ext = mime.includes('webp') ? 'webp' : mime.includes('png') ? 'png' : 'jpg';
-  const rawBase64 = match[2];
   const photoId = `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const repoPath = `uploads/${photoId}.${ext}`;
   const ghUrl = `https://api.github.com/repos/${GITHUB_MEDIA_REPO}/contents/${repoPath}`;

@@ -92,8 +92,27 @@ async function commitFileToGitHub(path: string, contentBase64: string, message: 
   return putRes.ok;
 }
 
+function getAllowedOrigin(originHeader?: string | string[]): string | null {
+  const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+  if (!origin) return null;
+  if (
+    origin === 'https://lavkazombie.store' ||
+    origin === 'https://www.lavkazombie.store' ||
+    origin === 'http://localhost:3000' ||
+    origin === 'http://localhost:5173' ||
+    /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)
+  ) {
+    return origin;
+  }
+  return null;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const allowedOrigin = getAllowedOrigin(req.headers.origin);
+  if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
