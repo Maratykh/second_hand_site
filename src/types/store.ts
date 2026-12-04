@@ -125,6 +125,11 @@ export const BRAND_INFO = {
     tiktok: '@lavkazombie',
     tiktokUrl: 'https://www.tiktok.com/@lavkazombie',
   },
+  legal: {
+    owner: 'ИП Горбунов Никита',
+    unp: '391881806',
+    registryInfo: 'Свидетельство о гос. регистрации от 12.02.2020 (ИМНС по Советскому р-ну г. Минска)',
+  },
 } as const;
 
 export const ADMIN_EMAIL = 'gotdehgot@gmail.com';
