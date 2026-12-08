@@ -1,7 +1,5 @@
 import React, { useMemo } from 'react';
 import {
-  ExternalLink,
-  MapPin,
   MessageCircle,
   ShoppingBag,
   Trash2,
@@ -42,6 +40,15 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
     [cartProducts]
   );
 
+  const totalInStockByn = useMemo(
+    () =>
+      inStockCartProducts.reduce(
+        (sum, p) => sum + (Number.isFinite(p.price) ? Math.max(0, p.price) : 0),
+        0
+      ),
+    [inStockCartProducts]
+  );
+
   const orderAllTelegramUrl = useMemo(
     () => buildCartOrderTelegramUrl(inStockCartProducts, currency, BRAND_INFO.supportUrl, fittingNotes),
     [inStockCartProducts, currency, fittingNotes]
@@ -53,9 +60,9 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
   );
 
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-10 space-y-6 sm:space-y-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-800/80 pb-6">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-800/80 pb-5">
         <div className="space-y-1">
           <p className="text-xs text-zinc-500 tracking-[0.08em] uppercase">
             Выбранные позиции
@@ -65,61 +72,19 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
           </h1>
         </div>
 
-        {inStockCartProducts.length > 0 && (
-          <a
-            href={orderAllTelegramUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => copyTextQuietly(orderAllMessage)}
-            className="neon-btn inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] bg-[#A3E635] text-[#09090B] text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors shrink-0"
+        {cartProducts.length > 0 && (
+          <button
+            type="button"
+            onClick={clearFittings}
+            className="px-3.5 py-2 min-h-[38px] border border-zinc-800 text-xs text-zinc-400 hover:text-red-400 hover:border-red-400/50 transition-colors cursor-pointer shrink-0"
           >
-            <MessageCircle className="w-4 h-4 fill-current" aria-hidden="true" />
-            <span>
-              {inStockCartProducts.length > 1
-                ? `Оформить всё в Telegram (${inStockCartProducts.length})`
-                : 'Оформить в Telegram'}
-            </span>
-          </a>
+            Очистить корзину
+          </button>
         )}
       </div>
 
-      {/* Showroom & Cart Info Strip */}
+      {/* Cart Items */}
       <div className="space-y-6">
-        <div className="bg-[#111114] border border-zinc-800/80 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <MapPin className="w-5 h-5 text-[#A3E635] shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="space-y-1 text-sm">
-              <p className="font-semibold text-white">
-                г. Минск, ул. Веры Хоружей 3, оф. 308 (3й этаж)
-              </p>
-              <p className="text-xs text-zinc-400">
-                {BRAND_INFO.hoursWeekdays} · {BRAND_INFO.hoursWeekend}. Список сохраняется в вашем браузере — удобно оформить в Telegram или показать при визите в шоурум.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <a
-              href={BRAND_INFO.supportUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] border border-zinc-700 text-xs font-medium text-zinc-200 hover:border-[#A3E635] hover:text-[#A3E635] transition-colors whitespace-nowrap"
-            >
-              <span>Уточнить наличие в TG ({BRAND_INFO.supportHandle})</span>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>
-
-            {cartProducts.length > 0 && (
-              <button
-                type="button"
-                onClick={clearFittings}
-                className="px-4 py-2.5 min-h-[40px] border border-zinc-800 text-xs text-zinc-400 hover:text-red-400 hover:border-red-400/50 transition-colors cursor-pointer"
-              >
-                Очистить корзину
-              </button>
-            )}
-          </div>
-        </div>
 
         {cartProducts.length === 0 ? (
           <div className="bg-[#111114] border border-zinc-800/80 p-10 sm:p-14 text-center space-y-5">
@@ -281,6 +246,34 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
                 </article>
               );
             })}
+          </div>
+        )}
+
+        {inStockCartProducts.length > 0 && (
+          <div className="bg-[#111114] border border-zinc-800/80 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <p className="text-xs text-zinc-400 uppercase tracking-wider">
+                К оформлению: {inStockCartProducts.length} шт.
+              </p>
+              <p className="font-mono tabular-nums text-xl font-bold text-[#A3E635]">
+                {formatPrice(totalInStockByn, currency)}
+              </p>
+            </div>
+
+            <a
+              href={orderAllTelegramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => copyTextQuietly(orderAllMessage)}
+              className="neon-btn w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[46px] bg-[#A3E635] text-[#09090B] text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors shrink-0"
+            >
+              <MessageCircle className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+              <span>
+                {inStockCartProducts.length > 1
+                  ? `Оформить всё в Telegram (${inStockCartProducts.length})`
+                  : 'Оформить в Telegram'}
+              </span>
+            </a>
           </div>
         )}
       </div>
