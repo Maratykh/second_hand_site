@@ -39,15 +39,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const { products, productsLoading, heroSettings } = useStore();
 
   const displayArrivals = React.useMemo(() => {
+    const fillToSix = (primary: typeof products) => {
+      if (primary.length >= 6) return primary.slice(0, 6);
+      const seen = new Set(primary.map((p) => p.id));
+      const extras = products.filter((p) => p.inStock && !seen.has(p.id));
+      return [...primary, ...extras].slice(0, 6);
+    };
+
     if (heroSettings?.featuredProductIds && heroSettings.featuredProductIds.length > 0) {
       const idSet = new Set(heroSettings.featuredProductIds);
       const matched = products.filter((p) => idSet.has(p.id) && p.inStock);
-      if (matched.length > 0) return matched.slice(0, 4);
+      if (matched.length > 0) return fillToSix(matched);
     }
-    const inStockFeatured = products.filter((p) => p.featured && p.inStock).slice(0, 4);
-    if (inStockFeatured.length > 0) return inStockFeatured;
-    const anyFeatured = products.filter((p) => p.featured).slice(0, 4);
-    return anyFeatured.length > 0 ? anyFeatured : products.slice(0, 4);
+    const inStockFeatured = products.filter((p) => p.featured && p.inStock);
+    if (inStockFeatured.length > 0) return fillToSix(inStockFeatured);
+    const anyFeatured = products.filter((p) => p.featured);
+    return anyFeatured.length > 0 ? fillToSix(anyFeatured) : products.slice(0, 6);
   }, [products, heroSettings?.featuredProductIds]);
 
   const categoryCounts = PRODUCT_CATEGORIES.map((cat) => ({
@@ -132,8 +139,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       </section>
 
       {/* Section 2: New Arrivals */}
-      <section className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-800/80 pb-5">
+      <section className="max-w-[1280px] mx-auto px-2.5 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-zinc-800/80 pb-5 px-1.5 sm:px-0">
           <div>
             <p className="text-xs text-zinc-500 tracking-[0.08em] uppercase">Свежий дроп</p>
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-white uppercase tracking-tight mt-1">
@@ -151,20 +158,27 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
 
         {productsLoading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-            {[1, 2, 3, 4].map((n) => (
-              <div key={n} className="bg-[#111114] border border-zinc-800 aspect-[3/4] animate-pulse" />
+          <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-5 lg:gap-6">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <div
+                key={n}
+                className={`bg-[#111114] border border-zinc-800 aspect-[3/4] animate-pulse ${
+                  n > 4 ? 'lg:hidden' : ''
+                }`}
+              />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+          <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-5 lg:gap-6">
             {displayArrivals.map((product, idx) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                index={idx}
-                onSelect={(id) => onNavigate({ page: 'product', productId: id })}
-              />
+              <div key={product.id} className={idx >= 4 ? 'lg:hidden h-full' : 'h-full'}>
+                <ProductCard
+                  product={product}
+                  index={idx}
+                  compactMobile
+                  onSelect={(id) => onNavigate({ page: 'product', productId: id })}
+                />
+              </div>
             ))}
           </div>
         )}
