@@ -7,11 +7,10 @@ import {
   ChevronRight,
   Edit3,
   ExternalLink,
-  Heart,
   Maximize2,
   MessageCircle,
   PackageCheck,
-  Ruler,
+  ShoppingBag,
   ShieldAlert,
   Trash2,
   Truck,
@@ -45,23 +44,25 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     productsLoading,
     fittingIds,
     toggleFitting,
-    wishlistIds,
-    toggleWishlist,
     isAdmin,
     setProductInStock,
     deleteProduct,
     currency,
+    getSoldProductMeta,
   } = useStore();
   const product = products.find((p) => p.id === productId);
+  const soldMeta = !product ? getSoldProductMeta(productId) : null;
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [selectedSize, setSelectedSize] = useState<ProductSize | null>(null);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [isLightboxZoomed, setIsLightboxZoomed] = useState(false);
   const [hdState, setHdState] = useState<{
     forSrc: string;
     detailUrl: string;
     zoomUrl: string | null;
   } | null>(null);
+  const touchStartXRef = React.useRef<number | null>(null);
 
   const baseImageSrc = product ? product.images[selectedImageIdx] || product.images[0] || '' : '';
   const activeProductId = product?.id || '';
@@ -69,6 +70,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   useEffect(() => {
     setSelectedImageIdx(0);
     setSelectedSize(product?.sizes[0] || null);
+    setIsLightboxZoomed(false);
+    if (product?.title) {
+      document.title = `${product.title} — ${product.price} BYN | Лавка Зомби`;
+    }
   }, [productId, product]);
 
   useEffect(() => {
@@ -152,6 +157,54 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     );
   }
 
+  if (!product && soldMeta) {
+    const categoryLabel = CATEGORY_LABELS[soldMeta.category];
+    const similarSoldTgUrl = `${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
+      `Привет! Открыл вещь в категории «${categoryLabel}», но она уже продана. Подскажи, есть ли похожие позиции в наличии?`
+    )}`;
+    return (
+      <div className="max-w-[720px] mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 text-center space-y-6">
+        <div className="inline-flex items-center gap-2 px-3 py-1 bg-zinc-900 border border-zinc-700 text-xs font-mono uppercase tracking-wider text-zinc-400">
+          <XCircle className="w-3.5 h-3.5 text-zinc-500" />
+          <span>Снято с витрины</span>
+        </div>
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-white uppercase">
+          Эта вещь уже продана / снята с витрины
+        </h1>
+        <p className="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-lg mx-auto">
+          Позиция больше не доступна для просмотра и покупки, но в разделе «{categoryLabel}» есть другие вещи в наличии — посмотрите каталог или напишите нам в Telegram, поможем подобрать похожую модель.
+        </p>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => onNavigate({ page: 'catalog', category: soldMeta.category })}
+            className="w-full sm:w-auto px-6 py-3.5 bg-[#A3E635] text-[#09090B] text-sm font-bold hover:bg-lime-300 transition-colors cursor-pointer"
+          >
+            Смотреть похожие в этой категории
+          </button>
+          <a
+            href={similarSoldTgUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 border border-zinc-700 text-zinc-200 hover:border-[#A3E635] hover:text-[#A3E635] text-sm font-medium transition-colors"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Написать в Telegram</span>
+          </a>
+        </div>
+        <div>
+          <button
+            type="button"
+            onClick={() => onNavigate({ page: 'catalog' })}
+            className="text-xs text-zinc-500 hover:text-zinc-300 underline cursor-pointer"
+          >
+            Открыть весь каталог в наличии
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!product) {
     return (
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center space-y-5">
@@ -170,8 +223,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     );
   }
 
-  const isFitting = fittingIds.includes(product.id);
-  const isWishlisted = wishlistIds.includes(product.id);
+  const isInCart = fittingIds.includes(product.id);
   const matchedHd = hdState && hdState.forSrc === baseImageSrc ? hdState : null;
   const displayImageSrc = matchedHd?.detailUrl || baseImageSrc;
   const zoomImageSrc = matchedHd?.zoomUrl || matchedHd?.detailUrl || baseImageSrc;
@@ -189,15 +241,32 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 📦 ${product.title}
 📏 Размер: ${selectedSize || product.sizes.join(', ') || 'ONE SIZE'}
 💰 Цена: ${orderPriceText}
-🔗 Ссылка: https://lavkazombie.vercel.app/#/product/${product.id}`
+🔗 Ссылка: https://lavkazombie.by/product/${product.id}`
   )}`;
 
   const askSimilarUrl = `${BRAND_INFO.supportUrl}?text=${encodeURIComponent(
     `Привет! Интересует похожая вещь на эту (уже продана): ${product.title} (была за ${orderPriceText}). Есть ли что-то похожее в шоуруме или в новых дропах?`
   )}`;
 
+  const handlePhotoTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handlePhotoTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || product.images.length <= 1) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const delta = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(delta) < 40) return;
+    setSelectedImageIdx((prev) =>
+      delta < 0
+        ? (prev + 1) % product.images.length
+        : (prev - 1 + product.images.length) % product.images.length
+    );
+  };
+
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-10 pb-24 lg:pb-10 space-y-5 sm:space-y-8">
       {/* Back button */}
       <button
         type="button"
@@ -208,11 +277,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         <span>Назад в каталог</span>
       </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
         {/* Sticky Gallery Left */}
-        <div className="lg:col-span-7 space-y-4 lg:sticky lg:top-24">
+        <div className="lg:col-span-7 space-y-3 sm:space-y-4 lg:sticky lg:top-24">
           <div
             onClick={() => setIsGalleryOpen(true)}
+            onTouchStart={handlePhotoTouchStart}
+            onTouchEnd={handlePhotoTouchEnd}
             title="Нажмите, чтобы открыть фото в HD на весь экран"
             className="relative aspect-[3/4] w-full bg-[#141417] border border-zinc-800/80 overflow-hidden cursor-zoom-in group"
           >
@@ -227,9 +298,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             />
 
             {/* In-Stock / Sold Badge on Image */}
-            <div className="absolute top-4 left-4 z-10">
+            <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-10">
               {product.inStock ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-bold uppercase bg-[#09090B]/95 text-[#A3E635] border border-[#A3E635] shadow-lg">
+                <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-mono font-bold uppercase bg-[#09090B]/95 text-[#A3E635] border border-[#A3E635] shadow-lg">
                   <span className="w-2 h-2 rounded-full bg-[#A3E635] animate-pulse" />
                   В наличии в Минске
                 </span>
@@ -241,15 +312,38 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               )}
             </div>
 
+            {/* Image counter pill when multiple images */}
+            {product.images.length > 1 && (
+              <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 px-2.5 py-1 bg-[#09090B]/85 border border-zinc-700 text-[11px] font-mono text-zinc-200">
+                {selectedImageIdx + 1} / {product.images.length}
+              </div>
+            )}
+
             {/* HD Zoom Badge */}
-            <div className="absolute bottom-4 right-4 z-10 px-2.5 py-1.5 bg-[#09090B]/85 hover:bg-[#09090B] border border-zinc-700 text-xs text-white font-medium flex items-center gap-1.5 opacity-90 group-hover:opacity-100 transition-opacity">
+            <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-10 px-2.5 py-1 sm:py-1.5 bg-[#09090B]/85 hover:bg-[#09090B] border border-zinc-700 text-[11px] sm:text-xs text-white font-medium flex items-center gap-1.5 opacity-90 group-hover:opacity-100 transition-opacity">
               <ZoomIn className="w-3.5 h-3.5 text-[#A3E635]" />
               <span>HD зум</span>
             </div>
           </div>
 
           {product.images.length > 1 && (
-            <div className="grid grid-cols-4 sm:grid-cols-5 gap-3">
+            <>
+              {/* Mobile slide dots */}
+              <div className="flex sm:hidden items-center justify-center gap-1.5 pt-0.5">
+                {product.images.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    aria-label={`Фото ${idx + 1}`}
+                    onClick={() => setSelectedImageIdx(idx)}
+                    className={`h-1.5 transition-all cursor-pointer ${
+                      idx === selectedImageIdx ? 'w-5 bg-[#A3E635]' : 'w-1.5 bg-zinc-700'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 sm:gap-3">
               {product.images.map((imgUrl, idx) => (
                 <button
                   key={`${imgUrl}-${idx}`}
@@ -270,11 +364,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </button>
               ))}
             </div>
+            </>
           )}
         </div>
 
         {/* Purchase & Stock Module Right */}
-        <div className="lg:col-span-5 bg-[#111114] border border-zinc-800/80 p-6 sm:p-8 space-y-7 lg:sticky lg:top-24">
+        <div className="lg:col-span-5 bg-[#111114] border border-zinc-800/80 p-4 sm:p-8 space-y-6 sm:space-y-7 lg:sticky lg:top-24">
           <div className="space-y-3 border-b border-zinc-800/80 pb-6">
             <div className="flex items-center gap-2 text-xs text-zinc-400">
               <span>{CATEGORY_LABELS[product.category]}</span>
@@ -414,33 +509,19 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-[1fr_auto] gap-3">
+            <div>
               <button
                 type="button"
-                aria-pressed={isFitting}
+                aria-pressed={isInCart}
                 onClick={() => toggleFitting(product)}
-                className={`min-h-[44px] px-4 py-2.5 border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                  isFitting
+                className={`w-full min-h-[44px] px-4 py-2.5 border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                  isInCart
                     ? 'border-[#A3E635] bg-[#A3E635]/15 text-[#A3E635]'
                     : 'border-zinc-700 bg-[#09090B] text-zinc-200 hover:border-[#A3E635] hover:text-[#A3E635]'
                 }`}
               >
-                <Ruler className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{isFitting ? 'В списке «Хочу померить»' : 'Померить в шоуруме'}</span>
-              </button>
-
-              <button
-                type="button"
-                data-active={isWishlisted}
-                aria-pressed={isWishlisted}
-                aria-label={isWishlisted ? 'Убрать из избранного' : 'Добавить в избранное'}
-                onClick={() => toggleWishlist(product)}
-                className="vintage-wishlist-btn min-w-[44px] min-h-[44px] px-3.5 border border-zinc-700 bg-[#09090B] text-zinc-200 inline-flex items-center justify-center cursor-pointer hover:border-white transition-colors"
-              >
-                <Heart
-                  className={`w-4 h-4 ${isWishlisted ? 'fill-[#FF2E93] text-[#FF2E93]' : ''}`}
-                  aria-hidden="true"
-                />
+                <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{isInCart ? 'В корзине' : 'В корзину'}</span>
               </button>
             </div>
           </div>
@@ -530,12 +611,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            {/* Central Image with Navigation */}
+            {/* Central Image with Navigation, Tap-Zoom & Touch Swipe */}
             <div
-              className="flex-1 flex items-center justify-center relative my-4 min-h-0"
+              className={`flex-1 flex items-center justify-center relative my-4 min-h-0 ${
+                isLightboxZoomed ? 'overflow-auto touch-pan-x touch-pan-y' : 'overflow-hidden'
+              }`}
+              onTouchStart={handlePhotoTouchStart}
+              onTouchEnd={handlePhotoTouchEnd}
               onClick={(e) => e.stopPropagation()}
             >
-              {product.images.length > 1 && (
+              {product.images.length > 1 && !isLightboxZoomed && (
                 <button
                   type="button"
                   onClick={() =>
@@ -554,15 +639,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 src={zoomImageSrc}
                 referrerPolicy="no-referrer"
                 alt={product.title}
+                onClick={() => setIsLightboxZoomed((z) => !z)}
                 onError={(e) => {
                   if (baseImageSrc && e.currentTarget.src !== baseImageSrc) {
                     e.currentTarget.src = baseImageSrc;
                   }
                 }}
-                className="max-h-[75vh] max-w-[92vw] object-contain shadow-2xl transition-all duration-200"
+                className={`shadow-2xl transition-transform duration-200 ${
+                  isLightboxZoomed
+                    ? 'max-h-none max-w-none w-[170vw] sm:w-auto sm:max-h-[140vh] cursor-zoom-out'
+                    : 'max-h-[75vh] max-w-[92vw] object-contain cursor-zoom-in'
+                }`}
               />
 
-              {product.images.length > 1 && (
+              {product.images.length > 1 && !isLightboxZoomed && (
                 <button
                   type="button"
                   onClick={() =>
@@ -601,6 +691,44 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>,
           document.body
         )}
+
+      {/* Mobile Sticky Bottom Purchase Bar */}
+      {product.inStock && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#09090B]/95 backdrop-blur-md border-t border-zinc-800 px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2.5 shadow-2xl">
+          <div className="min-w-0 pr-1">
+            <p className="font-mono tabular-nums text-base font-bold text-[#A3E635] leading-none">
+              {formatPrice(product.price, currency)}
+            </p>
+            <p className="font-mono text-[11px] text-zinc-400 truncate mt-1">
+              {selectedSize || product.sizes[0] || 'ONE SIZE'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => toggleFitting(product)}
+            aria-label={isInCart ? 'Убрать из корзины' : 'Добавить в корзину'}
+            className={`min-h-[42px] px-3 border inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer ${
+              isInCart
+                ? 'border-[#A3E635] bg-[#A3E635]/15 text-[#A3E635]'
+                : 'border-zinc-700 bg-[#111114] text-zinc-200'
+            }`}
+          >
+            <ShoppingBag className="w-4 h-4 shrink-0" />
+            <span>{isInCart ? 'В корзине' : 'В корзину'}</span>
+          </button>
+
+          <a
+            href={orderTelegramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-1 min-h-[42px] px-3 bg-[#A3E635] text-[#09090B] text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5"
+          >
+            <MessageCircle className="w-4 h-4 fill-current shrink-0" />
+            <span>Купить</span>
+          </a>
+        </div>
+      )}
     </div>
   );
 };

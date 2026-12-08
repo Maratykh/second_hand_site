@@ -20,9 +20,10 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <p className="text-sm text-zinc-400 leading-relaxed max-w-xs">
               {BRAND_INFO.tagline}
             </p>
-            <p className="text-xs text-zinc-500 pt-1">
-              {BRAND_INFO.deliverySummary}
-            </p>
+            <div className="pt-1 text-xs text-zinc-500 space-y-0.5">
+              <p>Отправка Белпочтой и Европочтой по РБ</p>
+              <p>СДЭКом в РФ</p>
+            </div>
             <div className="pt-2 flex items-center gap-2.5">
               <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
                 Валюта:
@@ -51,7 +52,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <ul className="space-y-2 text-sm text-zinc-400">
               <li>
                 <a
-                  href="#/catalog"
+                  href="/catalog"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate({ page: 'catalog' });
@@ -63,43 +64,43 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               </li>
               <li>
                 <a
-                  href="#/fittings"
+                  href="/cart"
                   onClick={(e) => {
                     e.preventDefault();
-                    onNavigate({ page: 'fittings', tab: 'fittings' });
+                    onNavigate({ page: 'cart' });
                   }}
                   className="hover:text-white transition-colors"
                 >
-                  Мои примерки
+                  Корзина
                 </a>
               </li>
               <li>
                 <a
-                  href="#/favorites"
+                  href="/find-us"
                   onClick={(e) => {
                     e.preventDefault();
-                    onNavigate({ page: 'fittings', tab: 'favorites' });
+                    onNavigate({ page: 'find-us' });
                   }}
                   className="hover:text-white transition-colors"
                 >
-                  Избранное
+                  Как нас найти?
                 </a>
               </li>
               <li>
                 <a
-                  href="#/about"
+                  href="/about"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate({ page: 'about' });
                   }}
                   className="hover:text-white transition-colors"
                 >
-                  О магазине и доставка
+                  О проекте и доставка
                 </a>
               </li>
               <li>
                 <a
-                  href="#/admin"
+                  href="/admin"
                   onClick={(e) => {
                     e.preventDefault();
                     onNavigate({ page: 'admin' });
@@ -120,26 +121,6 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <ul className="space-y-2 text-sm text-zinc-400">
               <li>
                 <a
-                  href={BRAND_INFO.socials.telegram}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#A3E635] transition-colors"
-                >
-                  Telegram-канал: t.me/lavkazombie
-                </a>
-              </li>
-              <li>
-                <a
-                  href={BRAND_INFO.socials.vk}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#A3E635] transition-colors"
-                >
-                  VK Альбомы: vk.com/albums-139575762
-                </a>
-              </li>
-              <li>
-                <a
                   href={BRAND_INFO.socials.instagram}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -150,12 +131,32 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               </li>
               <li>
                 <a
+                  href={BRAND_INFO.socials.telegram}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#A3E635] transition-colors"
+                >
+                  Telegram: t.me/lavkazombie
+                </a>
+              </li>
+              <li>
+                <a
                   href={BRAND_INFO.socials.tiktokUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-[#A3E635] transition-colors"
                 >
                   TikTok: {BRAND_INFO.socials.tiktok}
+                </a>
+              </li>
+              <li>
+                <a
+                  href={BRAND_INFO.socials.vk}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#A3E635] transition-colors"
+                >
+                  VK: vk.com/public139575762
                 </a>
               </li>
               <li className="pt-1 text-zinc-300">
@@ -196,6 +197,9 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           </div>
           <p className="text-[11px] text-zinc-500/80 leading-relaxed">
             {BRAND_INFO.legal.owner} · УНП {BRAND_INFO.legal.unp} · {BRAND_INFO.legal.registryInfo}
+          </p>
+          <p className="text-[11px] text-zinc-600 leading-relaxed">
+            Информация на сайте носит ознакомительный характер и не является публичной офертой.
           </p>
         </div>
       </div>

@@ -370,3 +370,98 @@ export function buildProductDownloadFilename(title: string, index = 0): string {
   const suffix = index > 0 ? `-${index + 1}` : '';
   return `${clean || 'lavka-zombie-item'}${suffix}.jpg`;
 }
+
+const MAX_ENCODED_TG_TEXT_LENGTH = 1300;
+
+/**
+ * Formats a complete human-readable order summary for all in-stock cart items.
+ */
+export function buildCartOrderMessage(
+  products: Product[],
+  currency: CurrencyCode = 'BYN',
+  fittingNotes?: Record<string, string>
+): string {
+  const inStockItems = products.filter((p) => p && p.inStock).slice(0, 25);
+  if (inStockItems.length === 0) return '';
+
+  const totalByn = inStockItems.reduce(
+    (sum, p) => sum + (Number.isFinite(p.price) ? Math.max(0, p.price) : 0),
+    0
+  );
+  const header =
+    inStockItems.length > 1
+      ? `Привет! Хочу заказать из корзины (${inStockItems.length} шт. на ${formatOrderPriceLabel(totalByn, currency)}):`
+      : 'Привет! Хочу заказать из корзины:';
+
+  const lines = inStockItems.map((p, idx) => {
+    const sizeLabel = p.sizes[0] || 'ONE SIZE';
+    const title = p.title.trim() || 'Винтажная позиция';
+    const note = fittingNotes?.[p.id]?.trim();
+    const noteSuffix = note ? ` [${note}]` : '';
+    return `${idx + 1}. ${title} (${sizeLabel}, ${formatOrderPriceLabel(p.price, currency)})${noteSuffix} — https://lavkazombie.by/product/${p.id}`;
+  });
+
+  return `${header}\n${lines.join('\n')}`;
+}
+
+/**
+ * Builds a pre-filled Telegram order URL containing all in-stock items
+ * currently selected in the buyer's cart, keeping `?text=` compact enough
+ * so Telegram Desktop/iOS/Android `tg://resolve` never drops the message.
+ */
+export function buildCartOrderTelegramUrl(
+  products: Product[],
+  currency: CurrencyCode = 'BYN',
+  supportUrl = 'https://t.me/NikitaZombie',
+  fittingNotes?: Record<string, string>
+): string {
+  const inStockItems = products.filter((p) => p && p.inStock).slice(0, 25);
+  if (inStockItems.length === 0) return supportUrl;
+
+  const totalByn = inStockItems.reduce(
+    (sum, p) => sum + (Number.isFinite(p.price) ? Math.max(0, p.price) : 0),
+    0
+  );
+  const header =
+    inStockItems.length > 1
+      ? `Заказ из корзины (${inStockItems.length} шт., ${formatPrice(totalByn, currency)}):`
+      : 'Хочу заказать из корзины:';
+
+  const acceptedLines: string[] = [];
+  for (let i = 0; i < inStockItems.length; i++) {
+    const p = inStockItems[i];
+    const sizeLabel = p.sizes[0] || 'ONE SIZE';
+    const rawTitle = p.title.trim() || 'Винтажная позиция';
+    const shortTitle = rawTitle.length > 42 ? `${rawTitle.slice(0, 41)}…` : rawTitle;
+    const note = fittingNotes?.[p.id]?.trim();
+    const shortNote = note ? ` (${note.slice(0, 24)})` : '';
+    const line = `${i + 1}. ${shortTitle} (${sizeLabel}, ${formatPrice(p.price, currency)})${shortNote} https://lavkazombie.by/product/${p.id}`;
+
+    const remaining = inStockItems.length - (i + 1);
+    const tail = remaining > 0 ? `\n+ ещё ${remaining} шт. (полный список скопирован)` : '';
+    const candidate = `${header}\n${[...acceptedLines, line].join('\n')}${tail}`;
+
+    if (encodeURIComponent(candidate).length <= MAX_ENCODED_TG_TEXT_LENGTH) {
+      acceptedLines.push(line);
+    } else if (acceptedLines.length === 0) {
+      const ultraCompact = `${i + 1}. ${shortTitle.slice(0, 24)} (${formatPrice(p.price, currency)}) https://lavkazombie.by/product/${p.id}`;
+      acceptedLines.push(ultraCompact);
+      break;
+    } else {
+      break;
+    }
+  }
+
+  const missed = inStockItems.length - acceptedLines.length;
+  const finalText =
+    missed > 0
+      ? `${header}\n${acceptedLines.join('\n')}\n+ ещё ${missed} шт. (полный список скопирован)`
+      : `${header}\n${acceptedLines.join('\n')}`;
+
+  return `${supportUrl}?text=${encodeURIComponent(finalText)}`;
+}
+
+export function copyTextQuietly(text: string): void {
+  if (!text || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+  void navigator.clipboard.writeText(text).catch(() => {});
+}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, ExternalLink, MessageCircle, PackageCheck, SearchCheck } from 'lucide-react';
+import { ArrowRight, ExternalLink, MapPin, MessageCircle, Navigation, PackageCheck, SearchCheck } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { HERO_BANNER_IMAGE } from '../data/seedProducts';
 import { BRAND_INFO, PRODUCT_CATEGORIES } from '../types/store';
@@ -17,7 +17,7 @@ const HOW_TO_ORDER_STEPS = [
     number: '01.',
     title: 'Выбрать в каталоге',
     description:
-      'Изучите замеры и состояние вещи в карточке. Добавляйте в список «Примерки» перед визитом в шоурум.',
+      'Изучите замеры и состояние вещи в карточке. Добавляйте понравившееся в «Корзину» перед заказом или визитом в шоурум.',
     icon: SearchCheck,
   },
   {
@@ -56,59 +56,59 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   }));
 
   return (
-    <div className="space-y-20">
+    <div className="space-y-12 sm:space-y-20">
       {/* Section 1: Storefront Hero */}
       <section className="relative overflow-hidden border-b border-zinc-800/80 bg-[#09090B]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-            <div className="lg:col-span-5 flex flex-col justify-between py-2 space-y-8">
-              <div className="space-y-5">
-                <p className="text-xs font-medium tracking-[0.14em] uppercase text-zinc-400">
-                  {heroSettings?.badge || 'Минск · ул. Веры Хоружей 3, оф. 308'}
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-12 lg:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-10 items-stretch">
+            <div className="lg:col-span-5 flex flex-col justify-between py-1 sm:py-2 space-y-5 sm:space-y-8">
+              <div className="space-y-3 sm:space-y-5">
+                <p className="text-[11px] sm:text-xs font-medium tracking-[0.14em] uppercase text-zinc-400">
+                  {heroSettings?.badge || 'Минск · ул. Веры Хоружей 3, оф. 308 (3й этаж)'}
                 </p>
-                <h1 className="font-display text-[clamp(2.25rem,4vw,3.6rem)] font-bold leading-[1.12] tracking-tight text-white uppercase">
+                <h1 className="font-display text-[clamp(2rem,4vw,3.6rem)] font-bold leading-[1.08] sm:leading-[1.12] tracking-tight text-white uppercase">
                   {heroSettings?.title || 'Селективный винтаж & архив'}
                 </h1>
-                <p className="text-base text-zinc-400 leading-relaxed max-w-md">
+                <p className="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-md">
                   {heroSettings?.description ||
                     'Оригинальные вещи 80-х, 90-х и Y2K штучного селектива. Европейский и американский архив с еженедельными дропами.'}
                 </p>
               </div>
 
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-center gap-4">
+              <div className="space-y-4 sm:space-y-6">
+                <div className="flex items-stretch gap-2.5 sm:gap-4">
                   <button
                     type="button"
                     onClick={() => onNavigate({ page: 'catalog' })}
-                    className="neon-btn inline-flex items-center gap-2.5 px-6 py-3.5 min-h-[44px] bg-[#A3E635] text-[#09090B] text-sm font-bold tracking-wide hover:bg-lime-300 transition-colors cursor-pointer"
+                    className="neon-btn flex-1 sm:flex-initial justify-center inline-flex items-center px-4 sm:px-6 py-3.5 min-h-[44px] bg-[#A3E635] text-[#09090B] text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <span>Смотреть каталог</span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    <span>СМОТРЕТЬ КАТАЛОГ</span>
                   </button>
                   <a
                     href={BRAND_INFO.socials.telegram}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="neon-outline-btn px-5 py-3.5 min-h-[44px] inline-flex items-center border border-zinc-700 text-zinc-200 text-sm font-medium transition-colors"
+                    className="neon-outline-btn px-4 sm:px-5 py-3.5 min-h-[44px] inline-flex items-center justify-center border border-zinc-700 text-zinc-200 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
                   >
-                    Telegram-канал
+                    Telegram
                   </a>
                 </div>
 
                 <div className="pt-5 border-t border-zinc-800/80 grid grid-cols-2 gap-4 text-xs text-zinc-400">
                   <div>
-                    <p className="text-zinc-200 font-medium">Штучный селектив</p>
-                    <p className="mt-0.5">Большинство позиций в 1–2 экземплярах</p>
+                    <p className="text-zinc-200 font-bold uppercase tracking-wide">ШОУРУМ В МИНСКЕ</p>
+                    <p className="mt-0.5">ул. Веры Хоружей 3, оф. 308</p>
+                    <p>(3й этаж)</p>
                   </div>
                   <div>
-                    <p className="text-zinc-200 font-medium">Шоурум и отправка</p>
-                    <p className="mt-0.5">Примерка в Минске · Доставка РБ и РФ</p>
+                    <p className="text-zinc-200 font-bold uppercase tracking-wide">ОТПРАВКА ПОЧТОЙ</p>
+                    <p className="mt-0.5">по Беларуси и России</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="lg:col-span-7 relative min-h-[300px] sm:min-h-[420px] bg-[#141417] border border-zinc-800/80 overflow-hidden">
+            <div className="lg:col-span-7 relative min-h-[240px] sm:min-h-[420px] bg-[#141417] border border-zinc-800/80 overflow-hidden">
               <SafeImage
                 src={heroSettings?.bannerImage || HERO_BANNER_IMAGE}
                 alt="Шоурум винтажной одежды Лавка Зомби в Минске"
@@ -119,11 +119,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090B]/85 via-transparent to-transparent"
               />
-              <div className="absolute bottom-5 left-5 right-5 flex flex-wrap items-end justify-between gap-3">
-                <div className="text-xs sm:text-sm text-zinc-200">
-                  <span className="font-semibold text-white">Шоурум открыт ежедневно</span>
-                  <span className="mx-2 text-zinc-500" aria-hidden="true">·</span>
-                  <span className="text-zinc-300">{BRAND_INFO.hoursWeekdays}</span>
+              <div className="absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-5 sm:right-auto flex flex-wrap items-end justify-between gap-3">
+                <div className="text-xs sm:text-sm text-zinc-200 leading-snug space-y-0.5 bg-black/60 backdrop-blur-xs px-3 py-2 border border-zinc-800/70">
+                  <p className="font-semibold text-white">Шоурум открыт ежедневно:</p>
+                  <p className="text-zinc-200">{BRAND_INFO.hoursWeekdays}</p>
+                  <p className="text-zinc-200">{BRAND_INFO.hoursWeekend}</p>
                 </div>
               </div>
             </div>
@@ -151,13 +151,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
 
         {productsLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
             {[1, 2, 3, 4].map((n) => (
               <div key={n} className="bg-[#111114] border border-zinc-800 aspect-[3/4] animate-pulse" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
             {displayArrivals.map((product, idx) => (
               <ProductCard
                 key={product.id}
@@ -192,24 +192,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </a>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
             {HOW_TO_ORDER_STEPS.map((step, idx) => {
               const Icon = step.icon;
               return (
                 <ScrollReveal key={step.number} delayMs={idx * 70} className="h-full">
-                  <div className="vintage-panel p-6 sm:p-7 flex flex-col justify-between gap-5 h-full">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-sm font-semibold text-[#A3E635] tabular-nums">
-                        {step.number}
-                      </span>
-                      <Icon className="w-5 h-5 text-zinc-400" aria-hidden="true" />
+                  <div className="vintage-panel p-5 sm:p-7 flex flex-col justify-between gap-4 h-full">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-baseline gap-2.5 min-w-0">
+                        <span className="font-mono text-sm font-semibold text-[#A3E635] tabular-nums shrink-0">
+                          {step.number}
+                        </span>
+                        <h3 className="font-display text-xl font-bold text-white uppercase leading-tight">
+                          {step.title}
+                        </h3>
+                      </div>
+                      <Icon className="w-5 h-5 text-zinc-400 shrink-0 mt-0.5" aria-hidden="true" />
                     </div>
-                    <div className="space-y-2">
-                      <h3 className="font-display text-xl font-bold text-white uppercase">
-                        {step.title}
-                      </h3>
-                      <p className="text-sm text-zinc-400 leading-relaxed">{step.description}</p>
-                    </div>
+                    <p className="text-sm text-zinc-400 leading-relaxed">{step.description}</p>
                   </div>
                 </ScrollReveal>
               );
@@ -227,7 +227,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               Отзывы и посылки
             </h2>
             <p className="text-sm text-zinc-400 leading-relaxed">
-              Сотни живых фото распаковок, отзывы о вещах и квитанции отправок от покупателей из Беларуси и России собраны в альбоме ВКонтакте.
+              Сотни живых фото распаковок, отзывы о вещах и квитанции отправок от покупателей из Беларуси и России собраны в нашем отзывнике ВКонтакте.
             </p>
           </div>
 
@@ -238,7 +238,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               rel="noopener noreferrer"
               className="neon-btn inline-flex items-center gap-2 px-6 py-3.5 min-h-[44px] bg-[#A3E635] text-[#09090B] text-sm font-bold hover:bg-lime-300 transition-colors whitespace-nowrap"
             >
-              <span>Альбом с отзывами</span>
+              <span>Отзывы в VK</span>
               <ExternalLink className="w-4 h-4" aria-hidden="true" />
             </a>
             <a
@@ -274,7 +274,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 >
                   <div className="flex items-baseline gap-4">
                     <span className="font-mono text-xs text-zinc-500 tabular-nums">
-                      0{idx + 1}.
+                      {String(idx + 1).padStart(2, '0')}.
                     </span>
                     <span className="text-base sm:text-lg font-medium text-zinc-200 group-hover:text-white transition-colors">
                       {cat.label}
@@ -305,19 +305,41 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               </p>
             </div>
 
-            <div className="space-y-3 pt-5 border-t border-zinc-800/80 text-sm">
-              <p className="text-zinc-100 font-medium">{BRAND_INFO.address}</p>
-              <p className="text-zinc-400">
-                {BRAND_INFO.hoursWeekdays} · {BRAND_INFO.hoursWeekend}
-              </p>
-              <div className="pt-2 flex flex-wrap gap-4 text-xs">
+            <div className="space-y-4 pt-5 border-t border-zinc-800/80 text-sm">
+              <div className="space-y-1.5">
+                <p className="text-zinc-100 font-medium">{BRAND_INFO.address}</p>
+                <p className="text-zinc-400">
+                  {BRAND_INFO.hoursWeekdays} · {BRAND_INFO.hoursWeekend}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <a
+                  href={BRAND_INFO.yandexMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#A3E635] text-[#09090B] text-xs font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors whitespace-nowrap"
+                >
+                  <Navigation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Яндекс Карты</span>
+                </a>
+                <a
+                  href={BRAND_INFO.googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 border border-zinc-700 text-zinc-200 hover:border-[#A3E635] hover:text-[#A3E635] text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap"
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Google Карты</span>
+                </a>
+              </div>
+              <div className="pt-1 flex flex-wrap gap-4 text-xs">
                 <a
                   href={BRAND_INFO.socials.vk}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-zinc-300 underline decoration-zinc-600 hover:text-[#A3E635] hover:decoration-[#A3E635]"
                 >
-                  Альбомы VK
+                  Группа VK
                 </a>
                 <a
                   href={BRAND_INFO.socials.instagram}

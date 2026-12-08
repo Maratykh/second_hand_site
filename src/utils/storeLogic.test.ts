@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addToCartList,
+  buildCartOrderMessage,
+  buildCartOrderTelegramUrl,
   buildDraftProductFromVkPhoto,
   buildProductDownloadFilename,
   BYN_TO_RUB_RATE,
@@ -252,4 +254,30 @@ test('currency conversion and formatting handle BYN and RUB consistently', () =>
 
   assert.equal(formatOrderPriceLabel(70, 'BYN'), '70 BYN');
   assert.match(formatOrderPriceLabel(70, 'RUB'), /^2[\s\u00a0]100 RUB \(70 BYN\)$/);
+});
+
+test('buildCartOrderTelegramUrl generates prefilled message for single and multi-item carts', () => {
+  const support = 'https://t.me/NikitaZombie';
+  assert.equal(buildCartOrderTelegramUrl([], 'BYN', support), support);
+
+  const soldItem: Product = { ...SEED_PRODUCTS[0], inStock: false };
+  assert.equal(buildCartOrderTelegramUrl([soldItem], 'BYN', support), support);
+
+  const twoUrl = buildCartOrderTelegramUrl([SEED_PRODUCTS[0], SEED_PRODUCTS[1]], 'BYN', support);
+  const decoded = decodeURIComponent(twoUrl.split('?text=')[1] || '');
+  assert.ok(decoded.includes('1. '));
+  assert.ok(decoded.includes('2. '));
+  assert.ok(decoded.includes(`https://lavkazombie.by/product/${SEED_PRODUCTS[0].id}`));
+  assert.ok(decoded.includes(`https://lavkazombie.by/product/${SEED_PRODUCTS[1].id}`));
+
+  const tenItems = Array.from({ length: 10 }, (_, idx) => ({
+    ...SEED_PRODUCTS[idx % SEED_PRODUCTS.length],
+    id: `vk-bulk-${idx + 1}`,
+    title: `Куртка горнолыжная винтажная Archive Model #${idx + 1}`,
+  }));
+  const tenUrl = buildCartOrderTelegramUrl(tenItems, 'BYN', support);
+  assert.ok((tenUrl.split('?text=')[1] || '').length <= 1300);
+  const tenDecoded = decodeURIComponent(tenUrl.split('?text=')[1] || '');
+  assert.ok(tenDecoded.includes('10 шт.'));
+  assert.ok(buildCartOrderMessage(tenItems, 'BYN').includes('10. '));
 });

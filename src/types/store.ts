@@ -5,7 +5,10 @@ export type ProductCategory =
   | 'hoodies'
   | 'pants'
   | 'shoes'
-  | 'accessories';
+  | 'accessories'
+  | 'shorts'
+  | 'ski'
+  | 'sport_pants';
 
 export type ClothingSize = 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL' | 'ONE SIZE';
 export type ShoeSize = '36' | '37' | '38' | '39' | '40' | '41' | '42' | '43' | '44' | '45' | '46' | '47' | '48' | '49';
@@ -32,6 +35,7 @@ export interface Product {
   price: number;
   currency: 'BYN';
   category: ProductCategory;
+  subCategory?: string;
   sizes: ProductSize[];
   images: string[];
   era: string;
@@ -110,17 +114,23 @@ export const BRAND_INFO = {
   name: 'Лавка Зомби',
   latinName: 'Lavka Zombie',
   tagline: 'Селективный архив винтажной одежды и стритвира в Минске. Еженедельные дропы.',
-  address: 'г. Минск, ул. Веры Хоружей 3, офис 308',
+  address: 'г. Минск, ул. Веры Хоружей 3, офис 308 (3й этаж)',
   hoursWeekdays: 'Пн–Пт: 11:00 – 20:00',
   hoursWeekend: 'Сб–Вс: 11:00 – 19:00',
-  deliverySummary: 'Отправляем почтой / Европочтой по РБ и СДЭКом в РФ.',
+  deliverySummary: 'Отправка Белпочтой и Европочтой по РБ и СДЭКом в РФ',
+  mapCoords: {
+    lat: 53.917124,
+    lon: 27.579249,
+  },
+  yandexMapsUrl: 'https://yandex.by/maps/?pt=27.579249,53.917124&z=17&l=map&text=%D0%9C%D0%B8%D0%BD%D1%81%D0%BA%2C%20%D1%83%D0%BB.%20%D0%92%D0%B5%D1%80%D1%8B%20%D0%A5%D0%BE%D1%80%D1%83%D0%B6%D0%B5%D0%B9%203',
+  googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=53.917124,27.579249',
   supportHandle: '@NikitaZombie',
   supportUrl: 'https://t.me/NikitaZombie',
   vkOwnerId: '-139575762',
-  reviewsUrl: 'https://vk.com/albums-139575762',
+  reviewsUrl: 'https://vk.com/photo-139575762_456239018',
   socials: {
     telegram: 'https://t.me/lavkazombie',
-    vk: 'https://vk.com/albums-139575762',
+    vk: 'https://vk.com/public139575762',
     instagram: 'https://www.instagram.com/lavkazombie/',
     tiktok: '@lavkazombie',
     tiktokUrl: 'https://www.tiktok.com/@lavkazombie',
@@ -134,24 +144,48 @@ export const BRAND_INFO = {
 
 export const ADMIN_EMAIL = 'gotdehgot@gmail.com';
 
+export const DEFAULT_STORE_PHOTOS: string[] = [
+  '/assets/images/store-1.webp?v=2',
+  '/assets/images/store-2.webp?v=2',
+  '/assets/images/store-3.webp?v=2',
+  '/assets/images/store-4.webp?v=2',
+  '/assets/images/store-5.webp?v=2',
+  '/assets/images/store-6.webp?v=2',
+  '/assets/images/store-7.webp?v=2',
+  '/assets/images/store-8.webp?v=2',
+  '/assets/images/store-9.webp?v=2',
+  '/assets/images/store-10.webp?v=2',
+  '/assets/images/store-11.webp?v=2',
+  '/assets/images/store-12.webp?v=2',
+  '/assets/images/store-13.webp?v=2',
+  '/assets/images/store-14.webp?v=2',
+  '/assets/images/store-15.webp?v=2',
+];
+
 export const PRODUCT_CATEGORIES: { key: ProductCategory; label: string }[] = [
-  { key: 'jackets', label: 'Куртки' },
-  { key: 'shirts', label: 'Рубашки' },
-  { key: 'tshirts', label: 'Футболки и майки' },
-  { key: 'hoodies', label: 'Худи и свитшоты' },
+  { key: 'hoodies', label: 'Верхняя одежда' },
+  { key: 'jackets', label: 'Куртки и ветровки' },
   { key: 'pants', label: 'Джинсы и брюки' },
+  { key: 'shirts', label: 'Рубашки' },
+  { key: 'tshirts', label: 'Майки и поло' },
   { key: 'shoes', label: 'Кроссовки' },
   { key: 'accessories', label: 'Аксессуары' },
+  { key: 'shorts', label: 'Шорты' },
+  { key: 'ski', label: 'Горнолыжная одежда' },
+  { key: 'sport_pants', label: 'Спортивные штаны' },
 ];
 
 export const CATEGORY_LABELS: Record<ProductCategory, string> = {
-  jackets: 'Куртки',
+  jackets: 'Куртки и ветровки',
   shirts: 'Рубашки',
-  tshirts: 'Футболки и майки',
-  hoodies: 'Худи и свитшоты',
+  tshirts: 'Майки и поло',
+  hoodies: 'Верхняя одежда',
   pants: 'Джинсы и брюки',
   shoes: 'Кроссовки',
   accessories: 'Аксессуары',
+  shorts: 'Шорты',
+  ski: 'Горнолыжная одежда',
+  sport_pants: 'Спортивные штаны',
 };
 
 export interface SubCategoryDef {
@@ -190,22 +224,12 @@ export const CATEGORY_SUBCATEGORIES: Record<ProductCategory, SubCategoryDef[]> =
     {
       key: 'maiki',
       label: 'Майки',
-      match: (t, d) => /майка|tank\s*top|безрукав/i.test(`${t} ${d}`),
+      match: (t, d) => !/поло|polo/i.test(`${t} ${d}`),
     },
     {
       key: 'polo',
       label: 'Поло',
       match: (t, d) => /поло|polo/i.test(`${t} ${d}`),
-    },
-    {
-      key: 'tshirts_classic',
-      label: 'Футболки',
-      match: (t, d) => /футболк|tee|t-shirt/i.test(`${t} ${d}`) || !/майка|поло|лонгслив/i.test(`${t} ${d}`),
-    },
-    {
-      key: 'longsleeves',
-      label: 'Лонгсливы',
-      match: (t, d) => /лонгслив|long\s*sleeve/i.test(`${t} ${d}`),
     },
   ],
   shoes: [
@@ -251,16 +275,6 @@ export const CATEGORY_SUBCATEGORIES: Record<ProductCategory, SubCategoryDef[]> =
       match: (t) => /джинс|denim|jean/i.test(t) && !/шорт|комбинезон/i.test(t),
     },
     {
-      key: 'sport_pants',
-      label: 'Спортивные штаны',
-      match: (t) => /спорт|треник|track|sweatpant|jogger|трико/i.test(t),
-    },
-    {
-      key: 'shorts',
-      label: 'Шорты',
-      match: (t) => /шорт|short/i.test(t),
-    },
-    {
       key: 'cargo_chinos',
       label: 'Брюки & Чиносы',
       match: (t) =>
@@ -273,6 +287,20 @@ export const CATEGORY_SUBCATEGORIES: Record<ProductCategory, SubCategoryDef[]> =
       match: (t) => /комбинезон/i.test(t),
     },
   ],
+  shorts: [],
+  ski: [
+    {
+      key: 'ski_overalls',
+      label: 'Комбинезоны',
+      match: (t, d) => /комбинезон/i.test(`${t} ${d}`),
+    },
+    {
+      key: 'ski_pants',
+      label: 'Горнолыжные штаны',
+      match: (t) => /штан|брюк|полукомбинезон/i.test(t) && !/комбинезон/i.test(t),
+    },
+  ],
+  sport_pants: [],
   hoodies: [
     {
       key: 'hoodies_zip',
@@ -281,20 +309,30 @@ export const CATEGORY_SUBCATEGORIES: Record<ProductCategory, SubCategoryDef[]> =
     },
     {
       key: 'sweatshirts',
-      label: 'Свитшоты & Лонгсливы',
-      match: (t, d) => /свитшот|лонгслив|толстовк|кардиган|sweatshirt|crewneck/i.test(`${t} ${d}`),
+      label: 'Свитшоты',
+      match: (t, d) => /свитшот|толстовк|кардиган|sweatshirt|crewneck/i.test(`${t} ${d}`),
     },
     {
       key: 'sweaters',
       label: 'Свитеры & Флиски',
-      match: (t, d) => /свитер|джемпер|кофт|вязаный|флис|fleece|knit|sweater/i.test(`${t} ${d}`),
+      match: (t, d) => /свитер|джемпер|кофт|вязаный|флис|fleece|knit|sweater|пуловер|водолазк/i.test(`${t} ${d}`),
+    },
+    {
+      key: 'longsleeves',
+      label: 'Лонгсливы',
+      match: (t, d) => /лонгслив|long\s*sleeve/i.test(`${t} ${d}`),
+    },
+    {
+      key: 'olympiki',
+      label: 'Олимпийки',
+      match: (t, d) => /олимпийк|мастерк/i.test(`${t} ${d}`),
     },
   ],
   jackets: [
     {
       key: 'windbreakers',
-      label: 'Ветровки & Олимпийки',
-      match: (t) => /ветровк|дождевик|windbreaker|анорак|олимпийк/i.test(t),
+      label: 'Ветровки',
+      match: (t) => /ветровк|дождевик|windbreaker|анорак|коуч|coach/i.test(t),
     },
     {
       key: 'bombers',
@@ -307,14 +345,45 @@ export const CATEGORY_SUBCATEGORIES: Record<ProductCategory, SubCategoryDef[]> =
       match: (t) => /кож|косух|джинсовк|leather/i.test(t),
     },
     {
+      key: 'vests',
+      label: 'Жилетки',
+      match: (t) => /жилет|\bvest\b|\bgilet\b/i.test(t),
+    },
+    {
       key: 'jackets_other',
       label: 'Куртки & Пуховики',
       match: (t) =>
-        /куртк|пуховик|пальто|плащ|жилет/i.test(t) &&
-        !/ветровк|дождевик|бомбер|косух|джинсовк|олимпийк/i.test(t),
+        /куртк|пуховик|пальто|плащ/i.test(t) &&
+        !/ветровк|дождевик|бомбер|косух|джинсовк|олимпийк|жилет|коуч|coach|\bvest\b|\bgilet\b/i.test(t),
     },
   ],
 };
+
+export function resolveProductSubCategoryKey(product: {
+  category: ProductCategory;
+  subCategory?: string;
+  title?: string;
+  description?: string;
+}): string | null {
+  const defs = CATEGORY_SUBCATEGORIES[product.category] || [];
+  if (defs.length === 0) return null;
+  if (product.subCategory && defs.some((d) => d.key === product.subCategory)) {
+    return product.subCategory;
+  }
+  const matched = defs.find((d) => d.match(product.title || '', product.description || ''));
+  return matched ? matched.key : null;
+}
+
+export function matchesProductSubCategory(
+  product: { category: ProductCategory; subCategory?: string; title?: string; description?: string },
+  subDef: SubCategoryDef
+): boolean {
+  const defs = CATEGORY_SUBCATEGORIES[product.category] || [];
+  if (product.subCategory && defs.some((d) => d.key === product.subCategory)) {
+    return product.subCategory === subDef.key;
+  }
+  return subDef.match(product.title || '', product.description || '');
+}
 
 export const PRODUCT_STATUS_LABELS: Record<ProductStatus, string> = {
   draft: 'Черновик',
@@ -328,9 +397,9 @@ export const SHOE_SIZES: ProductSize[] = [
 export const ALL_SIZES: ProductSize[] = CLOTHING_SIZES;
 
 export const DELIVERY_METHODS: { key: DeliveryMethod; label: string; note: string }[] = [
-  { key: 'europost', label: 'Европочта (Беларусь)', note: '2–3 рабочих дня до отделения, оплата при получении' },
+  { key: 'europost', label: 'Европочта (Беларусь)', note: '2–3 рабочих дня до отделения' },
   { key: 'post', label: 'Белпочта (Беларусь)', note: '2–4 рабочих дня по всей РБ' },
-  { key: 'cdek', label: 'СДЭК (Доставка в РФ)', note: '3–7 рабочих дней до ПВЗ или двери в России' },
+  { key: 'cdek', label: 'СДЭК (Доставка в Россию)', note: '5–7 рабочих дней до ПВЗ в РФ' },
 ];
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {

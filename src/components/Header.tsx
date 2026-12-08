@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
-import { Menu, MessageCircle, Search, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Menu, MessageCircle, Search, ShoppingBag, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { BRAND_INFO } from '../types/store';
+import { buildCartOrderMessage, buildCartOrderTelegramUrl, copyTextQuietly } from '../utils/storeLogic';
 
 export type AppRoute =
   | { page: 'home' }
   | { page: 'catalog'; category?: string; search?: string; inStock?: boolean }
   | { page: 'product'; productId: string }
+  | { page: 'find-us' }
+  | { page: 'cart' }
   | { page: 'fittings'; tab?: 'fittings' | 'favorites' }
   | { page: 'about' }
-  | { page: 'cart' }
   | { page: 'checkout' }
   | { page: 'admin'; editProductId?: string };
 
@@ -19,31 +21,44 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
-  const { validFittingCount, isAdmin, promoSettings } = useStore();
+  const { validFittingCount, fittingIds, fittingNotes, products, currency, isAdmin, promoSettings } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [headerSearch, setHeaderSearch] = useState('');
 
-  const navItems: Array<{ label: string; route: AppRoute; key: string; href: string }> = [
-    { label: 'Главная', route: { page: 'home' }, key: 'home', href: '#/' },
-    { label: 'Каталог', route: { page: 'catalog' }, key: 'catalog', href: '#/catalog' },
+  const inStockCartProducts = useMemo(
+    () =>
+      fittingIds
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p && p.inStock)),
+    [fittingIds, products]
+  );
+
+  const headerOrderUrl = useMemo(
+    () => buildCartOrderTelegramUrl(inStockCartProducts, currency, BRAND_INFO.supportUrl, fittingNotes),
+    [inStockCartProducts, currency, fittingNotes]
+  );
+  const headerOrderMessage = useMemo(
+    () => buildCartOrderMessage(inStockCartProducts, currency, fittingNotes),
+    [inStockCartProducts, currency, fittingNotes]
+  );
+
+  const navItems: Array<{ label: string; route: AppRoute; key: string; matchKeys?: AppRoute['page'][]; href: string }> = [
+    { label: 'ГЛАВНАЯ', route: { page: 'home' }, key: 'home', href: '/' },
+    { label: 'КАТАЛОГ', route: { page: 'catalog' }, key: 'catalog', href: '/catalog' },
+    { label: 'КАК НАС НАЙТИ?', route: { page: 'find-us' }, key: 'find-us', href: '/find-us' },
     {
-      label: 'В наличии',
-      route: { page: 'catalog', inStock: true },
-      key: 'inStock',
-      href: '#/catalog?inStock=true',
+      label: validFittingCount > 0 ? `КОРЗИНА (${validFittingCount})` : 'КОРЗИНА',
+      route: { page: 'cart' },
+      key: 'cart',
+      matchKeys: ['cart', 'fittings'],
+      href: '/cart',
     },
+    { label: 'О ПРОЕКТЕ', route: { page: 'about' }, key: 'about', href: '/about' },
     {
-      label: validFittingCount > 0 ? `Примерки (${validFittingCount})` : 'Примерки',
-      route: { page: 'fittings', tab: 'fittings' },
-      key: 'fittings',
-      href: '#/fittings',
-    },
-    { label: 'Шоурум', route: { page: 'about' }, key: 'about', href: '#/about' },
-    {
-      label: isAdmin ? '⚡ Наличие (Админ)' : 'Сотрудникам',
+      label: isAdmin ? 'НАЛИЧИЕ (АДМИН)' : 'СОТРУДНИКАМ',
       route: { page: 'admin' },
       key: 'admin',
-      href: '#/admin',
+      href: '/admin',
     },
   ];
 
@@ -65,14 +80,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
       {promoSettings?.enabled && promoSettings.text && (
         <aside
           aria-label="Актуальный анонс или акция"
-          className="bg-[#A3E635] text-[#09090B] px-3 sm:px-4 py-1.5 text-xs font-semibold tracking-wide flex items-center justify-center gap-2 border-b border-lime-400/80 transition-all select-none shadow-sm"
+          className="bg-[#A3E635] text-[#09090B] px-2.5 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold tracking-wide flex items-center justify-center gap-1.5 sm:gap-2 border-b border-lime-400/80 transition-all select-none shadow-sm overflow-hidden"
         >
           {promoSettings.badge && (
-            <span className="bg-[#09090B] text-[#A3E635] text-[10px] font-mono uppercase px-2 py-0.5 font-bold tracking-wider shrink-0">
+            <span className="bg-[#09090B] text-[#A3E635] text-[9px] sm:text-[10px] font-mono uppercase px-1.5 sm:px-2 py-0.5 font-bold tracking-wider shrink-0">
               {promoSettings.badge}
             </span>
           )}
-          <span className="truncate max-w-[70vw] sm:max-w-none text-center">
+          <span className="truncate min-w-0 sm:max-w-none text-center">
             {promoSettings.text}
           </span>
           {promoSettings.linkText && (
@@ -87,15 +102,15 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
         </aside>
       )}
 
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sm:gap-6">
+      <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-6">
         {/* Brand Wordmark */}
         <a
-          href="#/"
+          href="/"
           onClick={(e) => {
             e.preventDefault();
             handleLinkClick({ page: 'home' });
           }}
-          className="font-display text-xl sm:text-2xl font-bold tracking-[0.06em] uppercase text-white hover:text-[#A3E635] transition-colors whitespace-nowrap shrink-0"
+          className="font-display text-base sm:text-2xl font-bold tracking-[0.05em] sm:tracking-[0.06em] uppercase text-white hover:text-[#A3E635] transition-colors whitespace-nowrap shrink-0"
         >
           {BRAND_INFO.name}
         </a>
@@ -103,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
         {/* Quick Search Bar */}
         <form
           onSubmit={handleHeaderSearchSubmit}
-          className="hidden md:flex items-center flex-1 max-w-xs relative"
+          className="hidden md:flex items-center flex-1 max-w-[200px] xl:max-w-[240px] relative"
         >
           <Search className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
           <input
@@ -118,10 +133,10 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
         {/* Text Navigation Links */}
         <nav
           aria-label="Основная навигация"
-          className="hidden lg:flex items-center gap-5 xl:gap-6 text-sm font-medium"
+          className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-xs xl:text-sm font-medium uppercase tracking-wide"
         >
           {navItems.map((item) => {
-            const active = currentPage === item.key;
+            const active = item.matchKeys ? item.matchKeys.includes(currentPage) : currentPage === item.key;
             return (
               <a
                 key={item.key}
@@ -142,17 +157,44 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
           })}
         </nav>
 
-        {/* Primary CTA: Order via Nikita in Telegram */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Primary CTA: Cart shortcut + Order via Nikita in Telegram */}
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <a
-            href={BRAND_INFO.supportUrl}
+            href="/cart"
+            onClick={(e) => {
+              e.preventDefault();
+              handleLinkClick({ page: 'cart' });
+            }}
+            aria-label={validFittingCount > 0 ? `Корзина (${validFittingCount})` : 'Корзина'}
+            className={`lg:hidden relative inline-flex items-center justify-center w-9 h-9 border transition-colors shrink-0 ${
+              currentPage === 'cart' || currentPage === 'fittings'
+                ? 'border-[#A3E635] text-[#A3E635] bg-[#A3E635]/10'
+                : validFittingCount > 0
+                ? 'border-[#A3E635]/70 text-[#A3E635] bg-[#111114]'
+                : 'border-zinc-800 text-zinc-300 hover:text-white'
+            }`}
+          >
+            <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+            {validFittingCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 bg-[#A3E635] text-[#09090B] text-[10px] font-mono font-bold rounded-full flex items-center justify-center leading-none">
+                {validFittingCount}
+              </span>
+            )}
+          </a>
+
+          <a
+            href={headerOrderUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="neon-btn inline-flex items-center gap-2 px-3 sm:px-4 py-2 min-h-[40px] bg-[#A3E635] text-[#09090B] text-xs sm:text-sm font-bold hover:bg-lime-300 transition-colors whitespace-nowrap cursor-pointer shadow-sm"
+            onClick={() => copyTextQuietly(headerOrderMessage)}
+            className="neon-btn inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[40px] bg-[#A3E635] text-[#09090B] text-[11px] sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors whitespace-nowrap cursor-pointer shadow-sm"
           >
-            <MessageCircle className="w-4 h-4 shrink-0 fill-current" aria-hidden="true" />
-            <span className="hidden sm:inline">Заказать {BRAND_INFO.supportHandle} 🛹</span>
-            <span className="sm:hidden">Заказать 🛹</span>
+            <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 fill-current" aria-hidden="true" />
+            <span>
+              {inStockCartProducts.length > 0
+                ? `ЗАКАЗАТЬ (${inStockCartProducts.length})`
+                : 'ЗАКАЗАТЬ'}
+            </span>
           </a>
 
           <button
@@ -160,7 +202,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-expanded={mobileOpen}
             aria-label={mobileOpen ? 'Закрыть меню' : 'Открыть меню'}
-            className="lg:hidden inline-flex items-center justify-center w-10 h-10 border border-zinc-800 text-zinc-200 hover:text-white transition-colors cursor-pointer"
+            className="lg:hidden inline-flex items-center justify-center w-9 h-9 border border-zinc-800 text-zinc-200 hover:text-white transition-colors cursor-pointer"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -183,7 +225,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
 
           <nav aria-label="Мобильная навигация" className="flex flex-col gap-1">
             {navItems.map((item) => {
-              const active = currentPage === item.key;
+              const active = item.matchKeys ? item.matchKeys.includes(currentPage) : currentPage === item.key;
               return (
                 <a
                   key={item.key}
@@ -192,8 +234,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
                     e.preventDefault();
                     handleLinkClick(item.route);
                   }}
-                  className={`px-3 py-2.5 text-sm font-medium border-b border-zinc-800/60 last:border-b-0 ${
-                    active ? 'text-[#A3E635]' : 'text-zinc-300 hover:text-white'
+                  className={`px-3 py-3 text-lg font-display font-bold uppercase tracking-wide border-b border-zinc-800/60 last:border-b-0 ${
+                    active ? 'text-[#A3E635]' : 'text-zinc-200 hover:text-white'
                   }`}
                 >
                   {item.label}

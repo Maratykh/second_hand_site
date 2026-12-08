@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  AI_DROP_MASTER_PROMPT,
+  normalizeAiCategory,
+  normalizeAiPrice,
+  normalizeAiSizes,
+  parseAiDropJson,
+} from './aiDropParser.ts';
+
+test('parseAiDropJson extracts markdown fenced JSON array and maps photos by 1-based index', () => {
+  const aiReply = `Конечно, вот ваш JSON:\n\`\`\`json
+  [
+    {
+      "title": "Carhartt Detroit Jacket Brown",
+      "category": "куртки",
+      "sizes": ["L"],
+      "price": "195 BYN",
+      "era": "90-е",
+      "condition": "9/10",
+      "description": "Плотный канвас, вельветовый воротник.",
+      "measurements": { "length": "68 см", "width": "61 см" },
+      "photos": [1, 2],
+      "featured": false,
+    },
+    {
+      "title": "Nike Vintage Cap",
+      "category": "accessories",
+      "size": "ONE SIZE",
+      "price": 45,
+      "photos": [3]
+    }
+  ]
+  \`\`\``;
+
+  const parsed = parseAiDropJson(aiReply, 3);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].category, 'jackets');
+  assert.equal(parsed[0].price, 195);
+  assert.deepEqual(parsed[0].sizes, ['L']);
+  assert.deepEqual(parsed[0].photoIndices, [1, 2]);
+  assert.equal(parsed[0].measurements?.length, '68 см');
+  assert.equal(parsed[1].category, 'accessories');
+  assert.deepEqual(parsed[1].sizes, ['ONE SIZE']);
+  assert.deepEqual(parsed[1].photoIndices, [3]);
+});
+
+test('parseAiDropJson handles single JSON object and fallback photo pairing', () => {
+  const single = JSON.stringify({
+    title: 'Asics Gel-Kayano 14',
+    category: 'Кроссовки',
+    sizes: ['42 EU'],
+    price: 220,
+  });
+  const parsed = parseAiDropJson(single, 2);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].category, 'shoes');
+  assert.deepEqual(parsed[0].sizes, ['42']);
+  assert.deepEqual(parsed[0].photoIndices, [1]);
+});
+
+test('normalize helpers and master prompt cover all valid category keys', () => {
+  assert.equal(normalizeAiCategory('hoodies'), 'hoodies');
+  assert.equal(normalizeAiCategory('Джинсы и брюки'), 'pants');
+  assert.equal(normalizeAiPrice('140 BYN'), 140);
+  assert.deepEqual(normalizeAiSizes('M / L', 'shirts'), ['M', 'L']);
+  for (const key of ['jackets', 'shirts', 'tshirts', 'hoodies', 'pants', 'shoes', 'accessories']) {
+    assert.ok(AI_DROP_MASTER_PROMPT.includes(key));
+  }
+});

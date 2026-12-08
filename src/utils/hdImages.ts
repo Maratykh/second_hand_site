@@ -123,7 +123,8 @@ export function preloadHdImage(url: string, timeoutMs: number = 30000): Promise<
 }
 
 /**
- * Resolves and preloads an archival HD URL for unedited seeded product images.
+ * Resolves and preloads a full-resolution HD image URL for unedited seeded product images.
+ * Supports local `/assets/products-hd/*.webp` paths directly as well as legacy https URLs.
  * Returns null cleanly if no HD URL exists or loading fails.
  */
 export async function resolvePreloadedHdUrl(
@@ -140,7 +141,9 @@ export async function resolvePreloadedHdUrl(
     const rawHdUrl = hdMap[productId];
     if (!rawHdUrl) return null;
 
-    const targetUrl = pickVkResolutionUrl(rawHdUrl, preferredMaxWidth);
+    const targetUrl = rawHdUrl.startsWith('/')
+      ? rawHdUrl
+      : pickVkResolutionUrl(rawHdUrl, preferredMaxWidth);
     return await preloadHdImage(targetUrl);
   } catch {
     return null;

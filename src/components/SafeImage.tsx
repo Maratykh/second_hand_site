@@ -53,6 +53,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({
     <img
       src={activeSrc}
       alt={alt}
+      draggable={false}
       referrerPolicy="no-referrer"
       onError={() => {
         if (!failedPrimary && src) {

@@ -1,5 +1,5 @@
 import { validateProductFormData, sanitizeMeasurements } from '../src/utils/storeLogic';
-import { SCHEMA_LIMITS, PRODUCT_CATEGORIES, CATEGORY_SUBCATEGORIES } from '../src/types/store';
+import { SCHEMA_LIMITS, PRODUCT_CATEGORIES, CATEGORY_SUBCATEGORIES, matchesProductSubCategory } from '../src/types/store';
 import type { Product, ProductSize, ProductStatus } from '../src/types/store';
 import fs from 'fs';
 import path from 'path';
@@ -192,26 +192,49 @@ assert(Boolean(hawaiianMatch), 'Подвкладка «Гавайские» ко
 const tshirtsSubs = CATEGORY_SUBCATEGORIES.tshirts;
 const hasMaiki = tshirtsSubs.some((s) => s.key === 'maiki');
 const hasPolo = tshirtsSubs.some((s) => s.key === 'polo');
-assert(hasMaiki && hasPolo, 'В категории «Футболки и майки» майки и поло разграничены отдельными подвкладками');
+assert(hasMaiki && hasPolo && tshirtsSubs.length === 2, 'В категории «Майки и поло» оставлены только подвкладки «Майки» и «Поло»');
 
 const maikaMatch = tshirtsSubs.find((s) => s.key === 'maiki')?.match('Майка Hard Rock Cafe', '');
+const tshirtMovedToMaiki = tshirtsSubs.find((s) => s.key === 'maiki')?.match('Футболка Nike Vintage', '');
 const poloMatch = tshirtsSubs.find((s) => s.key === 'polo')?.match('Поло Fred Perry', '');
-assert(Boolean(maikaMatch), 'Подвкладка «Майки» корректно определяет майки');
+assert(Boolean(maikaMatch) && Boolean(tshirtMovedToMaiki), 'Подвкладка «Майки» объединяет и майки, и футболки');
 assert(Boolean(poloMatch), 'Подвкладка «Поло» корректно определяет поло');
+
+const hoodiesSubs = CATEGORY_SUBCATEGORIES.hoodies;
+assert(Boolean(hoodiesSubs.find((s) => s.key === 'longsleeves')?.match('Лонгслив Nike', '')), 'В «Верхней одежде» есть подвкладка «Лонгсливы»');
+assert(Boolean(hoodiesSubs.find((s) => s.key === 'olympiki')?.match('Олимпийка Puma', '')), 'В «Верхней одежде» есть подвкладка «Олимпийки»');
+assert(!CATEGORY_SUBCATEGORIES.jackets.find((s) => s.key === 'windbreakers')?.match('Олимпийка Puma', ''), 'Олимпийки убраны из «Куртки и ветровки -> Ветровки»');
+const manualOverrideDef = CATEGORY_SUBCATEGORIES.jackets.find((s) => s.key === 'bombers')!;
+assert(
+  matchesProductSubCategory({ category: 'jackets', subCategory: 'bombers', title: 'Необычная куртка' }, manualOverrideDef),
+  'Ручной выбор подвкладки в админке переопределяет автоподбор'
+);
 
 // Buff test
 const accessoriesSubs = CATEGORY_SUBCATEGORIES.accessories;
 const buffMatch = accessoriesSubs.find((s) => s.key === 'headwear')?.match('флисовый баф', 'аксессуар');
 assert(Boolean(buffMatch), 'Флисовый баф корректно относится к подвкладке аксессуаров');
 
-// Pants & Sport pants test
-const pantsSubs = CATEGORY_SUBCATEGORIES.pants;
-const hasSportPants = pantsSubs.some((s) => s.key === 'sport_pants');
-assert(hasSportPants, 'Подвкладка «Спортивные штаны» вынесена отдельно в штанах');
-const sportMatch = pantsSubs.find((s) => s.key === 'sport_pants')?.match('Спортивные штаны Nike', '');
-const jeansMatch = pantsSubs.find((s) => s.key === 'jeans')?.match('Джинсы Levis 501', '');
-assert(Boolean(sportMatch), 'Подвкладка «Спортивные штаны» корректно определяет спортивки');
+// Pants, Shorts, Ski & Sport pants test
+assert(PRODUCT_CATEGORIES.some((c) => c.key === 'shorts'), 'Категория «Шорты» вынесена в верхнее меню');
+assert(PRODUCT_CATEGORIES.some((c) => c.key === 'ski'), 'Категория «Горнолыжная одежда» вынесена в верхнее меню');
+assert(PRODUCT_CATEGORIES.some((c) => c.key === 'sport_pants'), 'Категория «Спортивные штаны» вынесена в верхнее меню');
+assert(CATEGORY_SUBCATEGORIES.shorts.length === 0, 'У категории «Шорты» нет подразделов');
+assert(CATEGORY_SUBCATEGORIES.sport_pants.length === 0, 'У категории «Спортивные штаны» нет подразделов');
+const skiSubs = CATEGORY_SUBCATEGORIES.ski;
+assert(skiSubs.some((s) => s.key === 'ski_overalls') && skiSubs.some((s) => s.key === 'ski_pants'), 'У категории «Горнолыжная одежда» есть подразделы Комбинезоны и Горнолыжные штаны');
+const jeansMatch = CATEGORY_SUBCATEGORIES.pants.find((s) => s.key === 'jeans')?.match('Джинсы Levis 501', '');
 assert(Boolean(jeansMatch), 'Подвкладка «Джинсы» корректно определяет джинсы');
+const vestsSub = CATEGORY_SUBCATEGORIES.jackets.find((s) => s.key === 'vests');
+const jacketsOtherSub = CATEGORY_SUBCATEGORIES.jackets.find((s) => s.key === 'jackets_other');
+assert(Boolean(vestsSub?.match('Жилетка Nike', '')), 'Подвкладка «Жилетки» корректно определяет жилетки');
+assert(!jacketsOtherSub?.match('Жилетка Nike', ''), 'Жилетки исключены из подвкладки «Куртки & Пуховики»');
+assert(
+  PRODUCT_CATEGORIES[0]?.key === 'hoodies' &&
+    PRODUCT_CATEGORIES[1]?.key === 'jackets' &&
+    PRODUCT_CATEGORIES[2]?.key === 'pants',
+  'Первые 3 категории после «Все категории» отсортированы: Верхняя одежда, Куртки и ветровки, Джинсы и брюки'
+);
 
 console.log('\n========================================');
 console.log(`Итоги аудита: Успешно пройдены ${passed} тестов из ${passed + failed}`);

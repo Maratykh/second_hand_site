@@ -88,19 +88,25 @@ export function parseVkItemDescription(
   }
 
   const lowerText = (title + ' ' + clean).toLowerCase();
-  if (/кроссов|кеды|обувь|ботинк|тапки|сланцы|сникеры|sneakers|boots/i.test(lowerText)) {
+  if (/горнолыж|лыжн|сноуборд|snowboard|\bski\b/i.test(lowerText)) {
+    category = 'ski';
+  } else if (/кроссов|кеды|обувь|ботинк|тапки|сланцы|сникеры|sneakers|boots/i.test(lowerText)) {
     category = 'shoes';
   } else if (/рубашк|гавайск|шведка/i.test(lowerText) && !/куртка-рубашка/i.test(lowerText)) {
     category = 'shirts';
-  } else if (/шопер|шоппер|рюкзак|сумк|очки|кольцо|кепи|кепк|шапк|баф|бафф|buff|снуд|шарф|перчатк|варежк|носки|повязк|ремень|аксессуар|браслет|значок/i.test(lowerText)) {
+  } else if (/шопер|шоппер|рюкзак|сумк|очки|кольцо|кепи|кепк|шапк|ушанк|баф|бафф|buff|снуд|шарф|перчатк|варежк|носки|повязк|ремень|кошел|брелок|карабин|аксессуар|браслет|значок/i.test(lowerText)) {
     category = 'accessories';
-  } else if (/свитшот|худи|байк|толстовк|кардиган|кофт|флис|олимпийк|джемпер|пуловер|водолазк/i.test(lowerText)) {
+  } else if (/лонгслив|long\s*sleeve|свитшот|худи|байк|толстовк|кардиган|кофт|флис|олимпийк|мастерк|джемпер|пуловер|водолазк/i.test(lowerText)) {
     category = 'hoodies';
-  } else if (/куртк|косух|ветровк|бомбер|пуховик|пальто|плащ|жилет|анорак/i.test(lowerText)) {
+  } else if (/куртк|косух|ветровк|бомбер|пуховик|пальто|плащ|жилет|анорак|коуч|coach/i.test(lowerText)) {
     category = 'jackets';
-  } else if (/футболк|майк|поло|лонгслив/i.test(lowerText)) {
+  } else if (/футболк|майк|поло|джерзи|jersey/i.test(lowerText)) {
     category = 'tshirts';
-  } else if (/джинс|брюк|штаны|шорт|карго|спортивки/i.test(lowerText)) {
+  } else if (/шорт|\bshorts?\b/i.test(lowerText)) {
+    category = 'shorts';
+  } else if (/спортивные\s*штан|спортивки|треник|sweatpant|jogger|track\s*pant/i.test(lowerText)) {
+    category = 'sport_pants';
+  } else if (/джинс|брюк|штаны|карго/i.test(lowerText)) {
     category = 'pants';
   }
 

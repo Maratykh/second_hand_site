@@ -11,88 +11,98 @@ import {
   isVkAlbumsListUrl,
   parseVkAlbumInput,
 } from './src/utils/vkAlbumParser.ts';
+import { createLocalStore, type LocalOrder, type LocalProduct } from './server/localStore.ts';
+import {
+  buildSitemapXml,
+  injectSeoMetaIntoHtml,
+  loadSeedProductsFromDisk,
+  mergePublicInStockProducts,
+} from './server/seo.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.PORT) || 3000;
-const IS_PROD = process.env.NODE_ENV === 'production';
-
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  !fs.existsSync(path.resolve(__dirname, 'vite.config.ts'));
 const DEFAULT_VK_OWNER_ID = process.env.VK_OWNER_ID || '-139575762';
-const ADMIN_EMAIL = 'gotdehgot@gmail.com';
-
-function loadFirebaseConfig(): { projectId?: string; apiKey?: string; firestoreDatabaseId?: string } {
-  try {
-    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return {};
-    return JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
-      projectId?: string;
-      apiKey?: string;
-      firestoreDatabaseId?: string;
-    };
-  } catch {
-    return {};
-  }
-}
-
-const FIREBASE_CFG = loadFirebaseConfig();
-const FIREBASE_API_KEY =
-  typeof FIREBASE_CFG.apiKey === 'string' && FIREBASE_CFG.apiKey.length > 10
-    ? FIREBASE_CFG.apiKey
-    : null;
+const ADMIN_COOKIE_NAME = 'lavka_admin_session';
 
 interface AuthenticatedRequest extends Request {
-  adminUser?: { uid: string; email: string };
+  adminUser?: { username: string };
 }
 
-async function verifyAdminMiddleware(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Требуется авторизация администратора.' });
-    return;
-  }
-
-  const idToken = authHeader.slice('Bearer '.length).trim();
-  if (!idToken || idToken.length > 4096 || !FIREBASE_API_KEY) {
-    res.status(401).json({ error: 'Некорректный токен авторизации.' });
-    return;
-  }
-
-  try {
-    const lookupRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
+function parseCookies(header?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
       }
-    );
-
-    if (!lookupRes.ok) {
-      res.status(401).json({ error: 'Сессия недействительна. Войдите снова.' });
-      return;
     }
-
-    const payload = (await lookupRes.json()) as {
-      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
-    };
-    const user = payload.users?.[0];
-    if (!user?.localId || !user.email || user.emailVerified !== true) {
-      res.status(403).json({ error: 'Доступ разрешён только подтверждённым аккаунтам.' });
-      return;
-    }
-    if (user.email.toLowerCase() !== ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Недостаточно прав. Требуется аккаунт администратора.' });
-      return;
-    }
-
-    req.adminUser = { uid: user.localId, email: user.email };
-    next();
-  } catch {
-    res.status(500).json({ error: 'Не удалось проверить авторизацию.' });
   }
+  return out;
+}
+
+function isHttpsRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string') return proto.split(',')[0].trim() === 'https';
+  return false;
+}
+
+function isTrustedOrigin(req: Request): boolean {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin) return true; // same-origin navigation or non-browser client
+  try {
+    const u = new URL(origin);
+    if (host && u.host.toLowerCase() === host.toLowerCase()) return true;
+    const hostname = u.hostname.toLowerCase();
+    return (
+      hostname === 'lavkazombie.by' ||
+      hostname === 'www.lavkazombie.by' ||
+      hostname === 'lavkazombie.store' ||
+      hostname === 'www.lavkazombie.store' ||
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function setSessionCookie(req: Request, res: Response, token: string, maxAgeMs: number): void {
+  const parts = [
+    `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    `Max-Age=${Math.floor(maxAgeMs / 1000)}`,
+  ];
+  if (IS_PROD && isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const parts = [
+    `${ADMIN_COOKIE_NAME}=`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    'Max-Age=0',
+  ];
+  if (IS_PROD && isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 function isPrivateOrLocalHost(hostname: string): boolean {
@@ -208,7 +218,6 @@ async function fetchPublicVkAlbumImages(
         }
       }
 
-      // Load subsequent batches in parallel up to maxPhotos
       const offsets: number[] = [];
       for (let off = 10; off < Math.min(totalCount, maxPhotos); off += 10) {
         offsets.push(off);
@@ -237,7 +246,6 @@ async function fetchPublicVkAlbumImages(
     }
   }
 
-  // Fallback to public HTML album page on both vk.com and vk.ru
   const [vkComHtml, vkRuHtml] = await Promise.all([
     fetchPublicVkAlbumHtml(`https://vk.com/album${ownerId}_${albumId}`),
     fetchPublicVkAlbumHtml(`https://vk.ru/album${ownerId}_${albumId}`),
@@ -266,64 +274,424 @@ function checkRateLimit(ip: string, key: string, maxRequests: number, windowMs: 
 
 async function createServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
+
+  const storageDir = process.env.STORAGE_DIR
+    ? path.resolve(process.env.STORAGE_DIR)
+    : path.resolve(__dirname, 'storage');
+  const store = createLocalStore(storageDir);
+  if (store.initialGeneratedPassword) {
+    console.log(
+      '[lavka-zombie] Initialized storage/admin_auth.json. Set ADMIN_INIT_PASSWORD or change password in Admin Panel.'
+    );
+  }
+
+  const cspHeader =
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.userapi.com https://*.vkuserphoto.ru https://*.vk-cdn.net https://*.vk.com https://*.vk.ru; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (IS_PROD) {
+    res.setHeader('Content-Security-Policy', cspHeader);
+    if (IS_PROD && isHttpsRequest(req)) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     next();
   });
+
   app.use('/api/', (req, res, next) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const isAdminOrProxy = req.path.startsWith('/vk/') || req.path.startsWith('/download-image');
-    const limit = isAdminOrProxy ? 30 : 300;
-    if (!checkRateLimit(ip, isAdminOrProxy ? 'api_heavy' : 'api_std', limit, 60_000)) {
+    const isHeavy =
+      req.path.startsWith('/vk/') ||
+      req.path.startsWith('/download-image') ||
+      req.path.startsWith('/admin/login');
+    const limit = isHeavy ? 30 : 300;
+    if (!checkRateLimit(ip, isHeavy ? 'api_heavy' : 'api_std', limit, 60_000)) {
       res.status(429).json({ error: 'Слишком много запросов. Попробуйте через минуту.' });
       return;
     }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+      if (!isTrustedOrigin(req)) {
+        res.status(403).json({ error: 'Запрос отклонён проверкой Origin.' });
+        return;
+      }
+    }
     next();
   });
-  app.use(express.json({ limit: '128kb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'lavka-zombie-api' });
+  const jsonLarge = express.json({ limit: '4mb' });
+  app.use((req, res, next) => {
+    if (
+      req.path === '/api/upload-image' ||
+      req.path === '/api/admin/product' ||
+      req.path === '/api/admin/hero'
+    ) {
+      return jsonLarge(req, res, next);
+    }
+    return express.json({ limit: '256kb' })(req, res, next);
   });
 
-  app.get('/api/photo', async (req, res) => {
-    const rawId = typeof req.query.id === 'string' ? req.query.id : '';
-    if (!/^[a-zA-Z0-9_-]{3,128}$/.test(rawId) || !FIREBASE_CFG.projectId || !FIREBASE_API_KEY) {
-      res.status(400).end('Invalid photo ID');
+  const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    const cookies = parseCookies(req.headers.cookie);
+    const verified = store.verifySessionToken(cookies[ADMIN_COOKIE_NAME]);
+    if (!verified.valid || !verified.username) {
+      res.status(401).json({ error: 'Требуется авторизация администратора.' });
       return;
     }
+    req.adminUser = { username: verified.username };
+    next();
+  };
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'lavka-zombie-api', mode: 'standalone' });
+  });
+
+  const seoSeedProducts = loadSeedProductsFromDisk([
+    path.resolve(__dirname, 'dist', 'data', 'seedProducts.json'),
+    path.resolve(__dirname, 'public', 'data', 'seedProducts.json'),
+  ]);
+  const getSeoInStockMap = () => {
+    const snap = store.getSnapshot();
+    return mergePublicInStockProducts(seoSeedProducts, snap.state, snap.feedItems);
+  };
+
+  app.get('/robots.txt', (_req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /api/',
+        'Disallow: /admin',
+        '',
+        'Sitemap: https://lavkazombie.by/sitemap.xml',
+        '',
+      ].join('\n')
+    );
+  });
+
+  app.get('/sitemap.xml', (_req, res) => {
+    const today = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.send(buildSitemapXml(getSeoInStockMap(), 'https://lavkazombie.by', today));
+  });
+
+  const prodDistPath = path.resolve(__dirname, 'dist');
+  const prodIndexPath = path.join(prodDistPath, 'index.html');
+  let activeClientScript: string | undefined;
+  if (IS_PROD && fs.existsSync(prodIndexPath)) {
     try {
-      const dbId = FIREBASE_CFG.firestoreDatabaseId || '(default)';
-      const docUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_CFG.projectId}/databases/${dbId}/documents/product_photos/${encodeURIComponent(rawId)}?key=${encodeURIComponent(FIREBASE_API_KEY)}`;
-      const fsRes = await fetch(docUrl);
-      if (!fsRes.ok) {
-        res.status(fsRes.status === 404 ? 404 : 502).end('Not Found');
-        return;
-      }
-      const docJson = (await fsRes.json()) as { fields?: { dataUrl?: { stringValue?: string } } };
-      const dataUrl = docJson.fields?.dataUrl?.stringValue || '';
-      const m = dataUrl.match(/^data:(image\/(?:webp|jpeg|jpg|png|gif));base64,([A-Za-z0-9+/=]+)$/i);
-      if (!m) {
-        res.status(404).end('Invalid photo payload');
-        return;
-      }
-      res.setHeader('Content-Type', m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase());
-      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-      res.send(Buffer.from(m[2], 'base64'));
-    } catch {
-      res.status(500).end('Internal Error');
+      const indexHtml = fs.readFileSync(prodIndexPath, 'utf8');
+      activeClientScript = indexHtml.match(/src="(\/assets\/index-[^"]+\.js)"/)?.[1];
+    } catch {}
+  }
+
+  // --- Public Store API ---
+  app.get('/api/catalog-state', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cookies = parseCookies(req.headers.cookie);
+    const isAdminSession = store.verifySessionToken(cookies[ADMIN_COOKIE_NAME]).valid;
+    const snapshot = store.getSnapshot();
+    if (isAdminSession) {
+      res.json({ ...snapshot, ...(activeClientScript ? { clientScript: activeClientScript } : {}) });
+      return;
+    }
+    const { soldTimestamps: _omitSoldTs, ...publicState } = snapshot.state;
+    res.json({
+      ...snapshot,
+      state: publicState,
+      ...(activeClientScript ? { clientScript: activeClientScript } : {}),
+    });
+  });
+
+  app.post('/api/analytics/view', (req, res) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const verified = store.verifySessionToken(cookies[ADMIN_COOKIE_NAME]);
+    if (verified.valid) {
+      res.json({ ok: true, ignored: true });
+      return;
+    }
+    const { page, productId, countSiteVisit } = (req.body || {}) as {
+      page?: string;
+      productId?: string;
+      countSiteVisit?: boolean;
+    };
+    if (
+      typeof page !== 'string' ||
+      !['home', 'catalog', 'product', 'fittings', 'cart', 'find-us', 'about'].includes(page)
+    ) {
+      res.status(400).json({ error: 'Invalid page' });
+      return;
+    }
+    store
+      .recordView(
+        page,
+        typeof productId === 'string' ? productId : undefined,
+        countSiteVisit !== false
+      )
+      .then(() => res.json({ ok: true }))
+      .catch(() => res.status(500).json({ error: 'Failed to record view' }));
+  });
+
+  app.get('/api/admin/analytics', requireAdmin, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ analytics: store.getAnalytics() });
+  });
+
+  app.get('/api/photo', (req, res) => {
+    const rawId = typeof req.query.id === 'string' ? req.query.id : '';
+    const photo = store.readUploadedPhoto(rawId);
+    if (!photo) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(404).end('Not Found');
+      return;
+    }
+    res.setHeader('Content-Type', photo.mimeType);
+    res.setHeader('Content-Length', String(photo.buffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(photo.buffer);
+  });
+
+  app.post('/api/interest', (req, res) => {
+    const { productId, type } = (req.body || {}) as {
+      productId?: string;
+      type?: 'fitting' | 'wishlist';
+    };
+    if (!productId || (type !== 'fitting' && type !== 'wishlist')) {
+      res.status(400).json({ error: 'Invalid interest payload' });
+      return;
+    }
+    store
+      .recordInterest(productId, type)
+      .then((interestStats) => res.json({ interestStats }))
+      .catch(() => res.status(500).json({ error: 'Failed to save interest' }));
+  });
+
+  app.post('/api/orders', (req, res) => {
+    const body = (req.body || {}) as Omit<LocalOrder, 'id' | 'status' | 'createdAtMs' | 'updatedAtMs'>;
+    if (!body?.customerName || !body?.customerPhone || !Array.isArray(body?.items) || body.items.length === 0) {
+      res.status(400).json({ error: 'Некорректные данные заказа.' });
+      return;
+    }
+    store
+      .createOrder(body)
+      .then((order) => res.json({ order }))
+      .catch(() => res.status(500).json({ error: 'Не удалось сохранить заказ.' }));
+  });
+
+  // --- Admin Auth API (HttpOnly Cookie + Scrypt + Server Lockout) ---
+  app.get('/api/admin/me', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cookies = parseCookies(req.headers.cookie);
+    const verified = store.verifySessionToken(cookies[ADMIN_COOKIE_NAME]);
+    res.json({
+      authenticated: verified.valid,
+      username: verified.valid ? verified.username : undefined,
+    });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    const { username, password, rememberMe } = (req.body || {}) as {
+      username?: string;
+      password?: string;
+      rememberMe?: boolean;
+    };
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const result = store.verifyAdminLogin(ip, username || '', password || '', Boolean(rememberMe));
+    if (!result.ok) {
+      const status = result.locked ? 429 : 401;
+      res.status(status).json({
+        success: false,
+        error: result.error,
+        locked: result.locked,
+        remainingAttempts: result.remainingAttempts,
+        remainingSeconds: result.remainingSeconds,
+      });
+      return;
+    }
+    setSessionCookie(req, res, result.token, result.ttlMs);
+    res.json({
+      success: true,
+      username: result.username,
+      remainingAttempts: 5,
+      remainingSeconds: 0,
+    });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/change-password', requireAdmin, (req: AuthenticatedRequest, res) => {
+    const { newPassword } = (req.body || {}) as { newPassword?: string };
+    store
+      .changePassword(req.adminUser!.username, newPassword || '')
+      .then(({ token, ttlMs }) => {
+        setSessionCookie(req, res, token, ttlMs);
+        res.json({ success: true });
+      })
+      .catch((err) => {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Ошибка смены пароля' });
+      });
+  });
+
+  // --- Admin Catalog Mutations ---
+  app.post('/api/upload-image', requireAdmin, (req, res) => {
+    const { dataUrl } = (req.body || {}) as { dataUrl?: string };
+    try {
+      const saved = store.saveUploadedDataUrl(dataUrl || '');
+      res.json({ uploaded: true, id: saved.id, url: saved.url });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Upload failed' });
     }
   });
 
-  // Simple public VK album photo importer (no service token, extracts public photo URLs only)
-  app.post('/api/vk/import', verifyAdminMiddleware, async (req, res) => {
+  app.post('/api/admin/product', requireAdmin, (req, res) => {
+    const body = (req.body || {}) as { productId?: string; product?: Omit<LocalProduct, 'id'> };
+    if (!body?.productId || !body?.product) {
+      res.status(400).json({ error: 'Некорректные данные товара.' });
+      return;
+    }
+    store
+      .saveProduct({ productId: body.productId, product: body.product })
+      .then((result) => res.json(result))
+      .catch((err) => res.status(400).json({ error: err instanceof Error ? err.message : 'Save failed' }));
+  });
+
+  app.post('/api/admin/product-status', requireAdmin, (req, res) => {
+    const { productId, status } = (req.body || {}) as {
+      productId?: string;
+      status?: 'draft' | 'published';
+    };
+    if (!productId || (status !== 'draft' && status !== 'published')) {
+      res.status(400).json({ error: 'Invalid status payload' });
+      return;
+    }
+    store
+      .setProductStatus(productId, status)
+      .then((result) => res.json(result))
+      .catch((err) => res.status(400).json({ error: err instanceof Error ? err.message : 'Update failed' }));
+  });
+
+  app.post('/api/admin/product-stock', requireAdmin, (req, res) => {
+    const { productId, inStock } = (req.body || {}) as { productId?: string; inStock?: boolean };
+    if (!productId || typeof inStock !== 'boolean') {
+      res.status(400).json({ error: 'Invalid stock payload' });
+      return;
+    }
+    store
+      .setProductInStock(productId, inStock)
+      .then((result) => res.json(result))
+      .catch((err) => res.status(400).json({ error: err instanceof Error ? err.message : 'Update failed' }));
+  });
+
+  app.post('/api/admin/reset-stock', requireAdmin, (_req, res) => {
+    store
+      .resetAllStockOverrides()
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Reset failed' }));
+  });
+
+  app.post('/api/admin/purge-products', requireAdmin, (req, res) => {
+    const { productIds } = (req.body || {}) as { productIds?: string[] };
+    if (!Array.isArray(productIds) || productIds.length === 0) {
+      res.status(400).json({ error: 'Empty productIds' });
+      return;
+    }
+    store
+      .purgeProducts(productIds)
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Purge failed' }));
+  });
+
+  app.post('/api/admin/hero', requireAdmin, (req, res) => {
+    const { patch } = (req.body || {}) as { patch?: Record<string, unknown> };
+    if (!patch || typeof patch !== 'object') {
+      res.status(400).json({ error: 'Invalid hero payload' });
+      return;
+    }
+    store
+      .updateHeroSettings(patch)
+      .then((result) => res.json(result))
+      .catch((err) => res.status(400).json({ error: err instanceof Error ? err.message : 'Save failed' }));
+  });
+
+  app.post('/api/admin/hero-reset', requireAdmin, (_req, res) => {
+    store
+      .resetHeroSettings()
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Reset failed' }));
+  });
+
+  app.post('/api/admin/catalog-order', requireAdmin, (req, res) => {
+    const { orderIds } = (req.body || {}) as { orderIds?: string[] };
+    if (!Array.isArray(orderIds)) {
+      res.status(400).json({ error: 'Invalid catalog order payload' });
+      return;
+    }
+    store
+      .setCatalogOrder(orderIds)
+      .then((result) => res.json(result))
+      .catch((err) => res.status(400).json({ error: err instanceof Error ? err.message : 'Save failed' }));
+  });
+
+  app.post('/api/admin/promo', requireAdmin, (req, res) => {
+    const { patch } = (req.body || {}) as { patch?: Record<string, unknown> };
+    if (!patch || typeof patch !== 'object') {
+      res.status(400).json({ error: 'Invalid promo payload' });
+      return;
+    }
+    store
+      .updatePromoSettings(patch)
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Save failed' }));
+  });
+
+  app.post('/api/admin/promo-reset', requireAdmin, (_req, res) => {
+    store
+      .resetPromoSettings()
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Reset failed' }));
+  });
+
+  app.post('/api/admin/import-drafts', requireAdmin, (req, res) => {
+    const { drafts } = (req.body || {}) as {
+      drafts?: Array<{ id: string; product: Omit<LocalProduct, 'id'> }>;
+    };
+    if (!Array.isArray(drafts)) {
+      res.status(400).json({ error: 'Invalid drafts' });
+      return;
+    }
+    store
+      .importDrafts(drafts)
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Import failed' }));
+  });
+
+  app.get('/api/admin/orders', requireAdmin, (_req, res) => {
+    res.json({ orders: store.getOrders() });
+  });
+
+  app.post('/api/admin/order-status', requireAdmin, (req, res) => {
+    const { orderId, status } = (req.body || {}) as { orderId?: string; status?: LocalOrder['status'] };
+    if (!orderId || !status) {
+      res.status(400).json({ error: 'Invalid payload' });
+      return;
+    }
+    store
+      .updateOrderStatus(orderId, status)
+      .then((order) => (order ? res.json({ order }) : res.status(404).json({ error: 'Not found' })))
+      .catch(() => res.status(500).json({ error: 'Failed to update order' }));
+  });
+
+  app.post('/api/vk/import', requireAdmin, async (req, res) => {
     const body = (req.body || {}) as { albumId?: string };
     const rawInput = typeof body.albumId === 'string' ? body.albumId : '';
 
@@ -357,7 +725,6 @@ async function createServer() {
     res.json({ images, total });
   });
 
-  // Image download helper for admin export (handles CORS for external VK/Storage images)
   app.get('/api/download-image', async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     const rawName = typeof req.query.name === 'string' ? req.query.name.trim() : 'lavka-zombie-photo.jpg';
@@ -417,15 +784,65 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const indexPath = path.join(distPath, 'index.html');
+    let cachedIndexTemplate: string | null = null;
+
+    app.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '7d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html') || filePath.endsWith('.json')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
+    app.get('*', (req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      if (!cachedIndexTemplate && fs.existsSync(indexPath)) {
+        cachedIndexTemplate = fs.readFileSync(indexPath, 'utf8');
+      }
+      if (!cachedIndexTemplate) {
+        res.status(404).end('Not Found');
+        return;
+      }
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(injectSeoMetaIntoHtml(cachedIndexTemplate, req.originalUrl || req.url, getSeoInStockMap()));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Lavka Zombie server listening on http://0.0.0.0:${PORT}`);
-  });
+  // ISPmanager supports either Unix socket (`process.env.SOCKET`) or TCP port (`process.env.PORT`)
+  const socketPath =
+    process.env.SOCKET?.trim() ||
+    (typeof process.env.PORT === 'string' &&
+    (process.env.PORT.startsWith('/') || process.env.PORT.endsWith('.sock'))
+      ? process.env.PORT.trim()
+      : '');
+
+  if (socketPath) {
+    if (fs.existsSync(socketPath)) {
+      try {
+        fs.unlinkSync(socketPath);
+      } catch {}
+    }
+    app.listen(socketPath, () => {
+      try {
+        fs.chmodSync(socketPath, 0o660);
+      } catch {}
+      console.log(`Lavka Zombie server listening on Unix socket: ${socketPath}`);
+    });
+  } else {
+    const port = Number(process.env.PORT) || 3000;
+    const host = process.env.INSTANCE_HOST || '0.0.0.0';
+    app.listen(port, host, () => {
+      console.log(`Lavka Zombie server listening on http://${host}:${port}`);
+    });
+  }
 }
 
 createServer().catch((err) => {

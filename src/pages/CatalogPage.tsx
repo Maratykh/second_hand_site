@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, CornerDownRight, Search, SlidersHorizontal, X, XCircle } from 'lucide-react';
+import { ArrowUpDown, CheckCircle2, Clock, CornerDownRight, GripVertical, MessageCircle, RotateCcw, Search, ShoppingBag, SlidersHorizontal, X, XCircle } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { ProductCategory, ProductSize } from '../types/store';
-import { ALL_SIZES, CATEGORY_LABELS, CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, PRODUCT_CATEGORIES, SHOE_SIZES } from '../types/store';
+import { ALL_SIZES, BRAND_INFO, CATEGORY_LABELS, CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, matchesProductSubCategory, PRODUCT_CATEGORIES, SHOE_SIZES } from '../types/store';
 import { CurrencyToggle } from '../components/CurrencyToggle';
 import { ProductCard } from '../components/ProductCard';
-import { BYN_TO_RUB_RATE, convertPrice } from '../utils/storeLogic';
+import { buildCartOrderMessage, buildCartOrderTelegramUrl, BYN_TO_RUB_RATE, convertPrice, copyTextQuietly, formatPrice } from '../utils/storeLogic';
 import type { AppRoute } from '../components/Header';
 
 interface CatalogPageProps {
@@ -21,7 +21,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   initialInStock,
   onNavigate,
 }) => {
-  const { products, productsLoading, isAdmin, currency } = useStore();
+  const { products, productsLoading, fittingIds, fittingNotes, isAdmin, currency, customSortOrder, saveCatalogOrder } = useStore();
 
   const validInitialCat: ProductCategory | 'all' = PRODUCT_CATEGORIES.some(
     (c) => c.key === initialCategory
@@ -29,20 +29,135 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     ? (initialCategory as ProductCategory)
     : 'all';
 
+  const [savedCatalogSnapshot] = useState<{
+    subCategory?: string;
+    sizeMode?: 'clothing' | 'shoes';
+    selectedSizes?: ProductSize[];
+    minPrice?: string;
+    maxPrice?: string;
+    sort?: 'newest' | 'price-asc' | 'price-desc';
+    visibleLimit?: number;
+    scrollY?: number;
+  } | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('lavka_catalog_return_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { hash?: string } & Record<string, unknown>;
+      const curHash = `${window.location.pathname}${window.location.search}` || '/catalog';
+      return parsed.hash === curHash ? (parsed as any) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [category, setCategory] = useState<ProductCategory | 'all'>(validInitialCat);
-  const [subCategory, setSubCategory] = useState<string>('all');
+  const [subCategory, setSubCategory] = useState<string>(savedCatalogSnapshot?.subCategory || 'all');
   const [sizeMode, setSizeMode] = useState<'clothing' | 'shoes'>(
-    validInitialCat === 'shoes' ? 'shoes' : 'clothing'
+    savedCatalogSnapshot?.sizeMode || (validInitialCat === 'shoes' ? 'shoes' : 'clothing')
   );
-  const [selectedSizes, setSelectedSizes] = useState<ProductSize[]>([]);
-  const [minPrice, setMinPrice] = useState<string>('');
-  const [maxPrice, setMaxPrice] = useState<string>('');
+  const [selectedSizes, setSelectedSizes] = useState<ProductSize[]>(
+    Array.isArray(savedCatalogSnapshot?.selectedSizes) ? savedCatalogSnapshot.selectedSizes : []
+  );
+  const [minPrice, setMinPrice] = useState<string>(savedCatalogSnapshot?.minPrice || '');
+  const [maxPrice, setMaxPrice] = useState<string>(savedCatalogSnapshot?.maxPrice || '');
   const [search, setSearch] = useState(initialSearch);
-  const [sort, setSort] = useState<'newest' | 'price-asc' | 'price-desc'>('newest');
-  const [stockFilter, setStockFilter] = useState<'all' | 'inStock' | 'sold'>(
-    initialInStock === false ? 'all' : 'inStock'
+  const [sort, setSort] = useState<'newest' | 'price-asc' | 'price-desc'>(
+    savedCatalogSnapshot?.sort || 'newest'
   );
-  const [visibleLimit, setVisibleLimit] = useState(48);
+  const [stockFilter, setStockFilter] = useState<'all' | 'inStock' | 'sold'>(
+    isAdmin && initialInStock === false ? 'all' : 'inStock'
+  );
+  const effectiveStockFilter: 'all' | 'inStock' | 'sold' = isAdmin ? stockFilter : 'inStock';
+
+  const catalogCacheKey = useMemo(() => {
+    const hash = typeof window !== 'undefined' ? (`${window.location.pathname}${window.location.search}` || '/catalog') : '/catalog';
+    return `lavka_cat_limit_${hash}`;
+  }, []);
+
+  const [visibleLimit, setVisibleLimit] = useState<number>(() => {
+    if (typeof savedCatalogSnapshot?.visibleLimit === 'number' && savedCatalogSnapshot.visibleLimit >= 48) {
+      return savedCatalogSnapshot.visibleLimit;
+    }
+    try {
+      const saved = window.sessionStorage.getItem(catalogCacheKey);
+      const parsed = saved ? parseInt(saved, 10) : 48;
+      return Number.isFinite(parsed) && parsed >= 48 ? parsed : 48;
+    } catch {
+      return 48;
+    }
+  });
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [reorderMode, setReorderMode] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const didMountFiltersRef = React.useRef(false);
+
+  const canReorder = isAdmin && sort === 'newest';
+
+  const commitReorderMove = (sourceId: string, targetId: string) => {
+    if (!canReorder || sourceId === targetId) return;
+    const orderedIds = products.map((p) => p.id);
+    const fromIdx = orderedIds.indexOf(sourceId);
+    const toIdx = orderedIds.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const nextIds = orderedIds.slice();
+    nextIds.splice(fromIdx, 1);
+    nextIds.splice(toIdx, 0, sourceId);
+
+    const prefixLen = Math.min(2000, Math.max(customSortOrder.length, fromIdx + 1, toIdx + 1));
+    void saveCatalogOrder(nextIds.slice(0, prefixLen));
+  };
+
+  const commitStepMove = (sourceId: string, delta: -1 | 1) => {
+    const visibleIds = filteredProducts.slice(0, visibleLimit).map((p) => p.id);
+    const idx = visibleIds.indexOf(sourceId);
+    if (idx === -1) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= visibleIds.length) return;
+    commitReorderMove(sourceId, visibleIds[nextIdx]);
+  };
+
+  // Save current filters + pagination + scrollY before navigating to a product card
+  const handleSelectProduct = (productId: string) => {
+    try {
+      window.sessionStorage.setItem(
+        'lavka_catalog_return_v1',
+        JSON.stringify({
+          hash: `${window.location.pathname}${window.location.search}` || '/catalog',
+          scrollY: window.scrollY,
+          visibleLimit,
+          subCategory,
+          sizeMode,
+          selectedSizes,
+          minPrice,
+          maxPrice,
+          sort,
+        })
+      );
+    } catch {}
+    onNavigate({ page: 'product', productId });
+  };
+
+  // Restore catalog scroll position after returning from a product page
+  React.useEffect(() => {
+    if (productsLoading || !savedCatalogSnapshot) return;
+    try {
+      window.sessionStorage.removeItem('lavka_catalog_return_v1');
+      if (typeof savedCatalogSnapshot.scrollY === 'number' && savedCatalogSnapshot.scrollY > 0) {
+        const y = savedCatalogSnapshot.scrollY;
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+        });
+      }
+    } catch {}
+  }, [productsLoading, savedCatalogSnapshot]);
+
+  React.useEffect(() => {
+    try {
+      window.sessionStorage.setItem(catalogCacheKey, String(visibleLimit));
+    } catch {}
+  }, [catalogCacheKey, visibleLimit]);
 
   const prevCurrencyRef = React.useRef(currency);
   React.useEffect(() => {
@@ -96,10 +211,15 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const activeCategorySubTabs = useMemo(() => {
     if (category === 'all') return [];
     const subDefs = CATEGORY_SUBCATEGORIES[category] || [];
-    const catProducts = products.filter((p) => p.category === category);
+    const catProducts = products.filter((p) => {
+      if (p.category !== category) return false;
+      if (effectiveStockFilter === 'inStock') return p.inStock;
+      if (effectiveStockFilter === 'sold') return !p.inStock;
+      return true;
+    });
 
     const list = subDefs.map((def) => {
-      const count = catProducts.filter((p) => def.match(p.title || '', p.description || '')).length;
+      const count = catProducts.filter((p) => matchesProductSubCategory(p, def)).length;
       return {
         key: def.key,
         label: def.label,
@@ -111,7 +231,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       { key: 'all', label: 'Все', count: catProducts.length },
       ...list,
     ];
-  }, [category, products]);
+  }, [category, products, effectiveStockFilter]);
 
   const filteredProducts = useMemo(() => {
     let result = products.slice();
@@ -126,7 +246,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       const subDefs = CATEGORY_SUBCATEGORIES[category];
       const selectedDef = subDefs?.find((s) => s.key === subCategory);
       if (selectedDef) {
-        result = result.filter((p) => selectedDef.match(p.title || '', p.description || ''));
+        result = result.filter((p) => matchesProductSubCategory(p, selectedDef));
       }
     }
 
@@ -149,10 +269,10 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       }
     }
 
-    // Stock
-    if (stockFilter === 'inStock') {
+    // Stock (only available items are shown to non-admin users)
+    if (effectiveStockFilter === 'inStock') {
       result = result.filter((p) => p.inStock);
-    } else if (stockFilter === 'sold') {
+    } else if (effectiveStockFilter === 'sold') {
       result = result.filter((p) => !p.inStock);
     }
 
@@ -174,15 +294,46 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     }
 
     return result;
-  }, [products, category, subCategory, selectedSizes, minPrice, maxPrice, stockFilter, search, sort, currency]);
+  }, [products, category, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, search, sort, currency]);
 
-  // Reset pagination limit when filters change
+  // Reset pagination limit only when filters change after initial mount
   React.useEffect(() => {
+    if (!didMountFiltersRef.current) {
+      didMountFiltersRef.current = true;
+      return;
+    }
     setVisibleLimit(48);
-  }, [category, subCategory, selectedSizes, minPrice, maxPrice, stockFilter, search, sort]);
+  }, [category, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, search, sort]);
 
   const inStockCount = useMemo(() => products.filter((p) => p.inStock).length, [products]);
   const soldCount = useMemo(() => products.filter((p) => !p.inStock).length, [products]);
+
+  const inStockCartProducts = useMemo(
+    () =>
+      fittingIds
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p && p.inStock)),
+    [fittingIds, products]
+  );
+
+  const cartTotalByn = useMemo(
+    () =>
+      inStockCartProducts.reduce(
+        (sum, item) => sum + (Number.isFinite(item.price) ? Math.max(0, item.price) : 0),
+        0
+      ),
+    [inStockCartProducts]
+  );
+
+  const cartOrderTelegramUrl = useMemo(
+    () => buildCartOrderTelegramUrl(inStockCartProducts, currency, BRAND_INFO.supportUrl, fittingNotes),
+    [inStockCartProducts, currency, fittingNotes]
+  );
+
+  const cartOrderMessage = useMemo(
+    () => buildCartOrderMessage(inStockCartProducts, currency, fittingNotes),
+    [inStockCartProducts, currency, fittingNotes]
+  );
 
   const priceMultiplier = currency === 'RUB' ? BYN_TO_RUB_RATE : 1;
   const priceTier1 = String(50 * priceMultiplier);
@@ -209,46 +360,60 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     minPrice.trim() !== '' ||
     maxPrice.trim() !== '' ||
     search.trim().length > 0 ||
-    stockFilter !== 'inStock';
+    (isAdmin && stockFilter !== 'inStock');
+
+  const mobileFilterCount =
+    selectedSizes.length +
+    (minPrice.trim() !== '' || maxPrice.trim() !== '' ? 1 : 0) +
+    (isAdmin && stockFilter !== 'inStock' ? 1 : 0);
 
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+    <div
+      className={`max-w-[1280px] mx-auto px-2.5 sm:px-6 lg:px-8 py-5 sm:py-10 space-y-4 sm:space-y-8 ${
+        inStockCartProducts.length > 0 ? 'pb-24 sm:pb-24' : ''
+      }`}
+    >
       {/* Header with Title and Fast Count */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-800/80 pb-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-2 sm:gap-4 border-b border-zinc-800/80 pb-4 sm:pb-6">
         <div>
-          <p className="text-xs text-zinc-500 tracking-[0.08em] uppercase">
-            Проверка наличия товаров · Минск
+          <p className="text-[11px] sm:text-xs text-zinc-500 tracking-[0.08em] uppercase">
+            Вещи в шоуруме · Минск
           </p>
-          <h1 className="font-display text-3xl sm:text-5xl font-bold text-white uppercase tracking-tight mt-1">
+          <h1 className="font-display text-2xl sm:text-5xl font-bold text-white uppercase tracking-tight mt-0.5 sm:mt-1">
             Каталог винтажа
           </h1>
         </div>
 
-        <div className="flex items-center gap-4 text-xs font-mono">
+        <div className="flex items-center gap-3 text-xs font-mono">
           <span className="text-[#A3E635] flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#A3E635] inline-block animate-pulse" />
             В наличии: {inStockCount}
           </span>
-          <span className="text-zinc-500">|</span>
-          <span className="text-zinc-400">Продано: {soldCount}</span>
+          {isAdmin && (
+            <>
+              <span className="text-zinc-500">|</span>
+              <span className="text-zinc-400">Продано: {soldCount}</span>
+            </>
+          )}
         </div>
       </div>
 
       {/* Main Fast Search Bar */}
       <div className="relative">
-        <Search className="w-5 h-5 text-[#A3E635] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 sm:w-5 sm:h-5 text-[#A3E635] absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Быстрый поиск: введите название, бренд, артикул, размер (например: Ellesse, джинсы, XL)..."
-          className="w-full pl-12 pr-12 py-3.5 bg-[#111114] border border-zinc-800 text-sm sm:text-base text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#A3E635] transition-colors"
+          placeholder="Поиск: бренд, вещь, размер (Ellesse, джинсы, XL)..."
+          className="w-full pl-10 sm:pl-12 pr-10 sm:pr-12 py-2.5 sm:py-3.5 bg-[#111114] border border-zinc-800 text-sm sm:text-base text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#A3E635] transition-colors"
         />
         {search && (
           <button
             type="button"
             onClick={() => setSearch('')}
-            className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white"
+            aria-label="Очистить поиск"
+            className="absolute right-3.5 sm:right-4 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -256,14 +421,18 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       </div>
 
       {/* Filter Controls Bar */}
-      <section aria-label="Фильтры каталога" className="space-y-5 bg-[#111114] border border-zinc-800/80 p-5">
-        <div className="flex flex-col lg:flex-row gap-4 lg:items-center justify-between">
-          {/* Category Filter Buttons */}
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Категории">
+      <section aria-label="Фильтры каталога" className="space-y-3 md:space-y-5 md:bg-[#111114] md:border md:border-zinc-800/80 md:p-5">
+        <div className="flex flex-col lg:flex-row gap-3 md:gap-4 lg:items-center justify-between">
+          {/* Category Filter Buttons: single-line horizontal swipe on mobile, wrap on desktop */}
+          <div
+            className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0 md:flex-wrap"
+            role="group"
+            aria-label="Категории"
+          >
             <button
               type="button"
               onClick={() => handleSelectCategory('all')}
-              className={`px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 sm:px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 category === 'all'
                   ? 'bg-[#A3E635] text-[#09090B] font-semibold'
                   : 'bg-[#18181B] text-zinc-300 hover:text-white border border-zinc-800'
@@ -276,7 +445,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                 key={cat.key}
                 type="button"
                 onClick={() => handleSelectCategory(cat.key)}
-                className={`px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 sm:px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   category === cat.key
                     ? 'bg-[#A3E635] text-[#09090B] font-semibold'
                     : 'bg-[#18181B] text-zinc-300 hover:text-white border border-zinc-800'
@@ -287,54 +456,56 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             ))}
           </div>
 
-          {/* Stock Filter Pills */}
-          <div className="flex items-center gap-2 shrink-0 border-l border-zinc-800 pl-0 lg:pl-4">
-            <button
-              type="button"
-              onClick={() => setStockFilter('all')}
-              className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                stockFilter === 'all'
-                  ? 'bg-zinc-200 text-[#09090B] font-bold'
-                  : 'bg-[#18181B] text-zinc-400 hover:text-white'
-              }`}
-            >
-              Все
-            </button>
-            <button
-              type="button"
-              onClick={() => setStockFilter('inStock')}
-              className={`px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                stockFilter === 'inStock'
-                  ? 'bg-[#A3E635] text-[#09090B] font-bold'
-                  : 'bg-[#18181B] text-lime-400 hover:bg-lime-950/40'
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>В наличии ({inStockCount})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStockFilter('sold')}
-              className={`px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                stockFilter === 'sold'
-                  ? 'bg-zinc-600 text-white font-bold'
-                  : 'bg-[#18181B] text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              <XCircle className="w-3.5 h-3.5" />
-              <span>Продано ({soldCount})</span>
-            </button>
-          </div>
+          {/* Admin-only Stock Filter Pills on Desktop */}
+          {isAdmin && (
+            <div className="hidden md:flex items-center gap-2 shrink-0 border-l border-zinc-800 pl-0 lg:pl-4">
+              <button
+                type="button"
+                onClick={() => setStockFilter('all')}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  stockFilter === 'all'
+                    ? 'bg-zinc-200 text-[#09090B] font-bold'
+                    : 'bg-[#18181B] text-zinc-400 hover:text-white'
+                }`}
+              >
+                Все
+              </button>
+              <button
+                type="button"
+                onClick={() => setStockFilter('inStock')}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                  stockFilter === 'inStock'
+                    ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                    : 'bg-[#18181B] text-lime-400 hover:bg-lime-950/40'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>В наличии ({inStockCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStockFilter('sold')}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                  stockFilter === 'sold'
+                    ? 'bg-zinc-600 text-white font-bold'
+                    : 'bg-[#18181B] text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Продано ({soldCount})</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Dynamic Sub-tabs Row (Подвкладка: появляется при нажатии на категорию) */}
+        {/* Dynamic Sub-tabs Row (Подвкладка: horizontal swipe on mobile) */}
         {activeCategorySubTabs.length > 0 && (
-          <div className="pt-3.5 border-t border-zinc-800/80 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 shrink-0 flex items-center gap-1.5 mr-1">
+          <div className="pt-2.5 md:pt-3.5 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0 md:flex-wrap">
+            <span className="hidden sm:flex text-[11px] font-mono uppercase tracking-wider text-zinc-400 shrink-0 items-center gap-1.5 mr-1">
               <CornerDownRight className="w-3.5 h-3.5 text-[#A3E635]" aria-hidden="true" />
               <span>Подвкладка:</span>
             </span>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-nowrap md:flex-wrap">
               {activeCategorySubTabs.map((sub) => {
                 const isSelected = subCategory === sub.key;
                 return (
@@ -342,7 +513,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                     key={sub.key}
                     type="button"
                     onClick={() => setSubCategory(sub.key)}
-                    className={`px-3 py-1.5 text-xs font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                    className={`px-3 py-1.5 text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                       isSelected
                         ? 'bg-[#A3E635] text-[#09090B] font-bold shadow-sm shadow-lime-950/50'
                         : 'bg-[#18181B] text-zinc-300 hover:text-white hover:bg-zinc-800 border border-zinc-800'
@@ -365,8 +536,83 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           </div>
         )}
 
-        {/* Size & Price Filters Bar */}
-        <div className="pt-4 border-t border-zinc-800/80 space-y-3.5">
+        {/* Mobile Compact Filter & Sort Toolbar */}
+        <div className="md:hidden flex items-center gap-1.5 pt-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen(true)}
+            className="flex-1 min-w-0 min-h-[38px] px-2.5 py-2 bg-[#111114] border border-zinc-800 text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#A3E635] shrink-0" />
+            <span className="truncate">Фильтры</span>
+            {mobileFilterCount > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#A3E635] text-[#09090B] rounded-full shrink-0">
+                {mobileFilterCount}
+              </span>
+            )}
+          </button>
+
+          <select
+            aria-label="Сортировка товаров"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as 'newest' | 'price-asc' | 'price-desc')}
+            className="min-w-0 max-w-[132px] min-h-[38px] px-2 py-2 bg-[#111114] border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-[#A3E635] cursor-pointer"
+          >
+            <option value="newest">Сначала новые</option>
+            <option value="price-asc">Дешевле</option>
+            <option value="price-desc">Дороже</option>
+          </select>
+
+          <div className="shrink-0">
+            <CurrencyToggle />
+          </div>
+        </div>
+
+        {/* Admin Reorder Bar (mobile & desktop) */}
+        {isAdmin && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/70">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!canReorder}
+                onClick={() => setReorderMode((v) => !v)}
+                className={`px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  reorderMode && canReorder
+                    ? 'bg-[#A3E635] border-[#A3E635] text-[#09090B] font-bold'
+                    : 'bg-[#18181B] border-zinc-700 text-zinc-200 hover:border-[#A3E635]'
+                }`}
+              >
+                <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
+                <span>{reorderMode && canReorder ? 'Перетаскивание включено (Готово)' : 'Изменить порядок (перетаскиванием)'}</span>
+              </button>
+
+              {customSortOrder.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('Сбросить ручной порядок товаров к стандартному?')) {
+                      void saveCatalogOrder([]);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-mono text-zinc-400 hover:text-red-400 border border-zinc-800 bg-[#18181B] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Сбросить порядок</span>
+                </button>
+              )}
+            </div>
+
+            {reorderMode && canReorder && (
+              <span className="text-[11px] font-mono text-[#A3E635] inline-flex items-center gap-1">
+                <GripVertical className="w-3.5 h-3.5 shrink-0" />
+                <span>Зажмите карточку и перетащите (или стрелки ← →) — порядок сохраняется для всех</span>
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Desktop Size & Price Filters Bar */}
+        <div className="hidden md:block pt-4 border-t border-zinc-800/80 space-y-3.5">
           {/* Row 1: Multi-select Sizes & Sort */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Размеры">
@@ -553,15 +799,237 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         </div>
       </section>
 
-      {/* Product Grid */}
+      {/* Mobile Filters Bottom Sheet */}
+      {mobileFiltersOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Фильтры каталога"
+          className="md:hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-end"
+          onClick={() => setMobileFiltersOpen(false)}
+        >
+          <div
+            className="w-full max-h-[82vh] bg-[#0D0D10] border-t border-zinc-700 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3.5 border-b border-zinc-800">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#A3E635]" />
+                <span className="font-display text-lg font-bold text-white uppercase">Фильтры</span>
+              </div>
+              <div className="flex items-center gap-3">
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="text-xs text-zinc-400 hover:text-[#A3E635] underline cursor-pointer"
+                  >
+                    Сбросить
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen(false)}
+                  aria-label="Закрыть фильтры"
+                  className="p-1.5 border border-zinc-800 text-zinc-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-y-auto px-4 py-4 space-y-5">
+              {/* Sizes */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium uppercase tracking-wider text-zinc-300">
+                    {category === 'shoes' || sizeMode === 'shoes' ? 'Размеры обуви (EU)' : 'Размеры'}
+                  </span>
+                  {category === 'all' && (
+                    <div className="inline-flex border border-zinc-800 p-0.5 bg-[#09090B]">
+                      <button
+                        type="button"
+                        onClick={() => setSizeMode('clothing')}
+                        className={`px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          sizeMode === 'clothing' ? 'bg-zinc-700 text-white font-bold' : 'text-zinc-400'
+                        }`}
+                      >
+                        Одежда
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSizeMode('shoes')}
+                        className={`px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          sizeMode === 'shoes' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'text-zinc-400'
+                        }`}
+                      >
+                        Обувь
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSizes([])}
+                    className={`px-3 py-1.5 text-xs font-mono cursor-pointer ${
+                      selectedSizes.length === 0
+                        ? 'bg-zinc-100 text-[#09090B] font-bold'
+                        : 'bg-[#18181B] text-zinc-400 border border-zinc-800'
+                    }`}
+                  >
+                    Все
+                  </button>
+                  {(category === 'shoes' || sizeMode === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES).map((sz) => {
+                    const isSelected = selectedSizes.includes(sz);
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => handleToggleSize(sz)}
+                        className={`px-3 py-1.5 text-xs font-mono cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                            : 'bg-[#18181B] text-zinc-300 border border-zinc-800'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Price */}
+              <div className="space-y-2.5 border-t border-zinc-800 pt-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium uppercase tracking-wider text-zinc-300">Цена</span>
+                  <CurrencyToggle />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center bg-[#09090B] border border-zinc-800 px-3 py-2 focus-within:border-[#A3E635]">
+                    <span className="text-xs text-zinc-500 mr-2 font-mono">от</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max={currency === 'RUB' ? 100000 : 10000}
+                      placeholder="0"
+                      value={minPrice}
+                      onChange={(e) => setMinPrice(e.target.value)}
+                      className="w-full bg-transparent text-xs text-white focus:outline-none font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center bg-[#09090B] border border-zinc-800 px-3 py-2 focus-within:border-[#A3E635]">
+                    <span className="text-xs text-zinc-500 mr-2 font-mono">до</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max={currency === 'RUB' ? 100000 : 10000}
+                      placeholder={pricePlaceholderMax}
+                      value={maxPrice}
+                      onChange={(e) => setMaxPrice(e.target.value)}
+                      className="w-full bg-transparent text-xs text-white focus:outline-none font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handlePricePreset('', priceTier1)}
+                    className={`px-2.5 py-1.5 text-xs font-mono cursor-pointer ${
+                      minPrice === '' && maxPrice === priceTier1
+                        ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                        : 'bg-[#18181B] text-zinc-300 border border-zinc-800'
+                    }`}
+                  >
+                    до {priceTier1Label} {currency}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePricePreset(priceTier1, priceTier2)}
+                    className={`px-2.5 py-1.5 text-xs font-mono cursor-pointer ${
+                      minPrice === priceTier1 && maxPrice === priceTier2
+                        ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                        : 'bg-[#18181B] text-zinc-300 border border-zinc-800'
+                    }`}
+                  >
+                    {priceTier1Label} – {priceTier2Label} {currency}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePricePreset(priceTier2, '')}
+                    className={`px-2.5 py-1.5 text-xs font-mono cursor-pointer ${
+                      minPrice === priceTier2 && maxPrice === ''
+                        ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                        : 'bg-[#18181B] text-zinc-300 border border-zinc-800'
+                    }`}
+                  >
+                    от {priceTier2Label} {currency}
+                  </button>
+                </div>
+              </div>
+
+              {isAdmin && (
+                <div className="space-y-2.5 border-t border-zinc-800 pt-4">
+                  <span className="text-xs font-medium uppercase tracking-wider text-zinc-300 block">
+                    Наличие (Админ)
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStockFilter('all')}
+                      className={`px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                        stockFilter === 'all' ? 'bg-zinc-200 text-[#09090B] font-bold' : 'bg-[#18181B] text-zinc-400'
+                      }`}
+                    >
+                      Все
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStockFilter('inStock')}
+                      className={`px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                        stockFilter === 'inStock' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'bg-[#18181B] text-lime-400'
+                      }`}
+                    >
+                      В наличии ({inStockCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStockFilter('sold')}
+                      className={`px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                        stockFilter === 'sold' ? 'bg-zinc-600 text-white font-bold' : 'bg-[#18181B] text-zinc-400'
+                      }`}
+                    >
+                      Продано ({soldCount})
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 border-t border-zinc-800 bg-[#09090B] pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="w-full py-3 bg-[#A3E635] text-[#09090B] text-sm font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Показать ({filteredProducts.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Product Grid: 3 columns on mobile per #10, 4 columns on desktop */}
       {productsLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+        <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-5 lg:gap-6">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
             <div key={n} className="bg-[#111114] border border-zinc-800 aspect-[3/4] animate-pulse" />
           ))}
         </div>
       ) : filteredProducts.length === 0 ? (
-        <div className="bg-[#111114] border border-zinc-800/80 p-12 text-center space-y-4">
+        <div className="bg-[#111114] border border-zinc-800/80 p-8 sm:p-12 text-center space-y-4">
           <p className="font-display text-2xl font-bold text-white uppercase">
             Ничего не найдено
           </p>
@@ -578,13 +1046,42 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-5 lg:gap-6">
             {filteredProducts.slice(0, visibleLimit).map((product, idx) => (
               <ProductCard
                 key={product.id}
                 product={product}
                 index={idx}
-                onSelect={(id) => onNavigate({ page: 'product', productId: id })}
+                compactMobile
+                onSelect={handleSelectProduct}
+                reorderProps={
+                  isAdmin && reorderMode && canReorder
+                    ? {
+                        enabled: true,
+                        position: idx,
+                        isDragging: draggingId === product.id,
+                        isDragOver: dragOverId === product.id && draggingId !== product.id,
+                        onDragStart: () => setDraggingId(product.id),
+                        onDragOver: (e) => {
+                          e.preventDefault();
+                          if (dragOverId !== product.id) setDragOverId(product.id);
+                        },
+                        onDrop: (e) => {
+                          e.preventDefault();
+                          if (draggingId && draggingId !== product.id) {
+                            commitReorderMove(draggingId, product.id);
+                          }
+                          setDraggingId(null);
+                          setDragOverId(null);
+                        },
+                        onDragEnd: () => {
+                          setDraggingId(null);
+                          setDragOverId(null);
+                        },
+                        onMoveStep: (delta) => commitStepMove(product.id, delta),
+                      }
+                    : undefined
+                }
               />
             ))}
           </div>
@@ -601,6 +1098,44 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             </div>
           )}
         </>
+      )}
+
+      {/* Conditional Floating Cart & Bulk Telegram Order Bar in Catalog */}
+      {inStockCartProducts.length > 0 && (
+        <div
+          role="region"
+          aria-label="Корзина быстрого заказа"
+          className="fixed bottom-0 inset-x-0 z-30 bg-[#09090B]/95 backdrop-blur-md border-t border-zinc-800 px-3 sm:px-6 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shadow-2xl"
+        >
+          <div className="max-w-[1280px] mx-auto flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate({ page: 'cart' })}
+              className="flex items-center gap-2 min-w-0 px-2.5 py-2 bg-[#111114] border border-zinc-800 hover:border-[#A3E635]/60 transition-colors cursor-pointer text-left"
+            >
+              <ShoppingBag className="w-4 h-4 text-[#A3E635] shrink-0" aria-hidden="true" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-xs font-bold text-white truncate">
+                  Корзина ({inStockCartProducts.length})
+                </p>
+                <p className="font-mono text-[11px] font-semibold text-[#A3E635] tabular-nums truncate">
+                  {formatPrice(cartTotalByn, currency)}
+                </p>
+              </div>
+            </button>
+
+            <a
+              href={cartOrderTelegramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => copyTextQuietly(cartOrderMessage)}
+              className="neon-btn inline-flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 min-h-[42px] bg-[#A3E635] text-[#09090B] text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors shrink-0 whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+              <span>Купить ({inStockCartProducts.length})</span>
+            </a>
+          </div>
+        </div>
       )}
     </div>
   );

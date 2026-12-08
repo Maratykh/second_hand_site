@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Download, Upload, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Product, ProductCategory, ProductSize, ProductStatus } from '../../types/store';
-import { CLOTHING_SIZES, PRODUCT_CATEGORIES, SCHEMA_LIMITS, SHOE_SIZES } from '../../types/store';
+import { CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, PRODUCT_CATEGORIES, resolveProductSubCategoryKey, SCHEMA_LIMITS, SHOE_SIZES } from '../../types/store';
 import { downloadProductPhoto } from '../../utils/downloadImage';
 import { sanitizeImageUrl, sanitizeMeasurements, validateProductFormData } from '../../utils/storeLogic';
 
@@ -25,6 +25,7 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
     initialProduct ? (initialProduct.price > 0 ? String(initialProduct.price) : '') : '95'
   );
   const [category, setCategory] = useState<ProductCategory>(initialProduct?.category || 'jackets');
+  const [subCategory, setSubCategory] = useState<string>(initialProduct?.subCategory || '');
   const [sizes, setSizes] = useState<ProductSize[]>(initialProduct?.sizes || ['L']);
   const [era, setEra] = useState(initialProduct?.era ?? (isDraft ? '' : '90-е'));
   const [condition, setCondition] = useState(
@@ -119,6 +120,7 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
           price: parsedPrice,
           currency: 'BYN',
           category,
+          ...(subCategory ? { subCategory } : {}),
           sizes,
           images: parsedImages,
           era: era.trim(),
@@ -197,7 +199,7 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="space-y-1.5">
               <label htmlFor="prod-price" className="block text-xs font-medium text-zinc-300">
                 Цена (BYN) *
@@ -221,7 +223,10 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
               <select
                 id="prod-category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value as ProductCategory)}
+                onChange={(e) => {
+                  setCategory(e.target.value as ProductCategory);
+                  setSubCategory('');
+                }}
                 className="w-full px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 text-sm text-white focus:outline-none focus:border-[#A3E635]"
               >
                 {PRODUCT_CATEGORIES.map((c) => (
@@ -230,6 +235,41 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="prod-subcategory" className="block text-xs font-medium text-zinc-300">
+                Подвкладка
+              </label>
+              {(() => {
+                const subDefs = CATEGORY_SUBCATEGORIES[category] || [];
+                const autoKey = resolveProductSubCategoryKey({ category, title, description });
+                const autoLabel = subDefs.find((d) => d.key === autoKey)?.label;
+                return (
+                  <select
+                    id="prod-subcategory"
+                    value={subCategory}
+                    disabled={subDefs.length === 0}
+                    onChange={(e) => setSubCategory(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 text-sm text-white focus:outline-none focus:border-[#A3E635] disabled:opacity-50"
+                  >
+                    {subDefs.length === 0 ? (
+                      <option value="">Без подвкладок</option>
+                    ) : (
+                      <>
+                        <option value="">
+                          {autoLabel ? `Авто (${autoLabel})` : 'Авто по названию'}
+                        </option>
+                        {subDefs.map((s) => (
+                          <option key={s.key} value={s.key}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                );
+              })()}
             </div>
 
             <div className="space-y-1.5">

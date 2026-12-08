@@ -11,7 +11,6 @@ import {
   Eye,
   EyeOff,
   Flame,
-  Heart,
   Image as ImageIcon,
   Info,
   KeyRound,
@@ -34,12 +33,13 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { Product, ProductCategory, ProductStatus } from '../types/store';
-import { CATEGORY_LABELS, PRODUCT_CATEGORIES } from '../types/store';
+import { CATEGORY_LABELS, DEFAULT_STORE_PHOTOS, PRODUCT_CATEGORIES } from '../types/store';
 import { downloadProductPhoto } from '../utils/downloadImage';
 import { formatPriceBYN } from '../utils/storeLogic';
 import { SafeImage } from '../components/SafeImage';
 import { AdminProductFormModal } from '../components/admin/AdminProductFormModal';
 import { AdminProductEditPage } from '../components/admin/AdminProductEditPage';
+import { AdminAiImportModal } from '../components/admin/AdminAiImportModal';
 import { getLockoutStatus } from '../utils/adminAuth';
 import type { AppRoute } from '../components/Header';
 
@@ -71,6 +71,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
     updatePromoSettings,
     resetPromoSettings,
     interestStats,
+    analyticsStats,
+    refreshAnalytics,
   } = useStore();
 
   // Login form states
@@ -87,6 +89,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
   const [searchQuery, setSearchQuery] = useState('');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showProductModal, setShowProductModal] = useState(false);
+  const [showAiImportModal, setShowAiImportModal] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   // Hero settings form states
@@ -95,6 +98,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
   const [heroDescInput, setHeroDescInput] = useState(heroSettings?.description || '');
   const [heroBannerInput, setHeroBannerInput] = useState(heroSettings?.bannerImage || '');
   const [heroUploadLoading, setHeroUploadLoading] = useState(false);
+  const [storePhotosInput, setStorePhotosInput] = useState<string[]>(
+    heroSettings?.storePhotos && heroSettings.storePhotos.length > 0
+      ? heroSettings.storePhotos
+      : [...DEFAULT_STORE_PHOTOS]
+  );
+  const [findUsPhotosInput, setFindUsPhotosInput] = useState<string[]>(
+    heroSettings?.findUsPhotos || []
+  );
+  const [galleryUploadingTarget, setGalleryUploadingTarget] = useState<'store' | 'findUs' | null>(null);
 
   // Promo announcement form states
   const [promoEnabledInput, setPromoEnabledInput] = useState(promoSettings?.enabled ?? true);
@@ -108,6 +120,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
       setHeroTitleInput(heroSettings.title);
       setHeroDescInput(heroSettings.description);
       setHeroBannerInput(heroSettings.bannerImage);
+      setStorePhotosInput(
+        heroSettings.storePhotos && heroSettings.storePhotos.length > 0
+          ? heroSettings.storePhotos
+          : [...DEFAULT_STORE_PHOTOS]
+      );
+      setFindUsPhotosInput(heroSettings.findUsPhotos || []);
     }
   }, [heroSettings]);
 
@@ -195,6 +213,37 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
       .sort((a, b) => b.score - a.score)
       .slice(0, 10);
   }, [adminProducts, interestStats]);
+
+  // 4. Cookie-free Site & Product View Stats
+  const todayMinskKey = useMemo(
+    () => new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    []
+  );
+
+  const topViewedProducts = useMemo(() => {
+    const viewMap = analyticsStats?.productViews || {};
+    const productById = new Map(adminProducts.map((p) => [p.id, p]));
+    return Object.entries(viewMap)
+      .map(([id, views]) => ({ product: productById.get(id), id, views }))
+      .filter((row): row is { product: Product; id: string; views: number } => Boolean(row.product) && row.views > 0)
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 10);
+  }, [analyticsStats, adminProducts]);
+
+  const recentDailyTraffic = useMemo(() => {
+    const days: Array<{ key: string; label: string; siteViews: number; productViews: number }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const ms = Date.now() + 3 * 60 * 60 * 1000 - i * 24 * 60 * 60 * 1000;
+      const key = new Date(ms).toISOString().slice(0, 10);
+      days.push({
+        key,
+        label: key.slice(5).replace('-', '.'),
+        siteViews: analyticsStats?.dailySiteViews?.[key] || 0,
+        productViews: analyticsStats?.dailyProductViews?.[key] || 0,
+      });
+    }
+    return days;
+  }, [analyticsStats]);
 
   // Filtering + Searching for inventory tab
   const filteredProducts = useMemo(() => {
@@ -291,10 +340,69 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
         title: heroTitleInput.trim(),
         description: heroDescInput.trim(),
         bannerImage: heroBannerInput.trim() || '/assets/images/hero_banner.jpg',
+        storePhotos: storePhotosInput,
+        findUsPhotos: findUsPhotosInput,
       });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Не удалось сохранить афишу');
     }
+  };
+
+  const handleGalleryUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'store' | 'findUs'
+  ) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const current = target === 'store' ? storePhotosInput : findUsPhotosInput;
+    const maxCount = 24;
+    const remainingSlots = Math.max(0, maxCount - current.length);
+    if (remainingSlots === 0) {
+      showToast(`Достигнут лимит в ${maxCount} фото для этой галереи`);
+      e.target.value = '';
+      return;
+    }
+
+    const files = Array.from(fileList).slice(0, remainingSlots);
+    setGalleryUploadingTarget(target);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        const url = await uploadProductImage(file, { maxDim: 1400, quality: 0.82 });
+        uploadedUrls.push(url);
+      }
+      const next = [...current, ...uploadedUrls].slice(0, maxCount);
+      if (target === 'store') {
+        setStorePhotosInput(next);
+      } else {
+        setFindUsPhotosInput(next);
+      }
+      showToast(
+        `Добавлено фото: ${uploadedUrls.length}. Нажмите «Сохранить настройки афиши», чтобы применить`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Не удалось загрузить фото в галерею');
+    } finally {
+      setGalleryUploadingTarget(null);
+      e.target.value = '';
+    }
+  };
+
+  const moveGalleryPhoto = (target: 'store' | 'findUs', index: number, delta: -1 | 1) => {
+    const setter = target === 'store' ? setStorePhotosInput : setFindUsPhotosInput;
+    setter((prev) => {
+      const nextIndex = index + delta;
+      if (nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[index], copy[nextIndex]] = [copy[nextIndex], copy[index]];
+      return copy;
+    });
+  };
+
+  const removeGalleryPhoto = (target: 'store' | 'findUs', index: number) => {
+    const setter = target === 'store' ? setStorePhotosInput : setFindUsPhotosInput;
+    setter((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSavePromo = async (e: React.FormEvent) => {
@@ -367,9 +475,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
             <h1 className="font-display text-2xl font-bold text-white uppercase tracking-tight">
               Вход для сотрудников
             </h1>
-            <p className="text-xs text-zinc-400">
-              Управление наличием, афишей, винтажным складом и аналитикой
-            </p>
           </div>
 
           {lockout.isLocked && (
@@ -462,7 +567,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
 
           <div className="pt-2 border-t border-zinc-800 text-[11px] text-zinc-500 leading-relaxed flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#A3E635] shrink-0" />
-            <span>Защищено криптографическим хэшем SHA-256 и блокировкой при переборе паролей.</span>
+            <span>Защищено серверным хэшем scrypt, HttpOnly-сессией и блокировкой при переборе паролей.</span>
           </div>
         </div>
       </div>
@@ -479,7 +584,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
           if (onNavigate) {
             onNavigate({ page: 'admin' });
           } else {
-            window.location.hash = '#/admin';
+            window.history.pushState(null, '', '/admin');
           }
         }}
       />
@@ -528,7 +633,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
               type="button"
               role="tab"
               aria-selected={activeTab === 'analytics'}
-              onClick={() => setActiveTab('analytics')}
+              onClick={() => {
+                setActiveTab('analytics');
+                void refreshAnalytics();
+              }}
               className={`px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'analytics'
                   ? 'bg-[#A3E635] text-[#09090B]'
@@ -664,17 +772,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAiImportModal(true)}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] bg-[#18181B] border border-[#A3E635]/60 hover:bg-[#A3E635]/10 text-[#A3E635] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>AI Дроп (по фото)</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
                   if (onNavigate) {
                     onNavigate({ page: 'admin', editProductId: 'new' });
                   } else {
-                    window.location.hash = '#/admin?edit=new';
+                    window.history.pushState(null, '', '/admin?edit=new');
                   }
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] bg-[#A3E635] text-[#09090B] text-xs font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors cursor-pointer shrink-0 shadow-lg shadow-lime-950/40"
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] bg-[#A3E635] text-[#09090B] text-xs font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors cursor-pointer shrink-0 shadow-lg shadow-lime-950/40"
               >
                 <Plus className="w-4 h-4" />
                 <span>Быстро добавить вещь</span>
@@ -794,7 +911,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
                               if (onNavigate) {
                                 onNavigate({ page: 'admin', editProductId: product.id });
                               } else {
-                                window.location.hash = `#/admin?edit=${product.id}`;
+                                window.history.pushState(null, '', `/admin?edit=${product.id}`);
                               }
                             }}
                             title="Редактировать вещь"
@@ -840,6 +957,134 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
       {/* TAB 2: WAREHOUSE & DEMAND ANALYTICS */}
       {activeTab === 'analytics' && (
         <div className="space-y-8">
+          {/* Cookie-Free Site & Item View Stats */}
+          <div className="bg-[#111114] border border-zinc-800 p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Eye className="w-4 h-4 text-[#A3E635]" />
+                <h2 className="font-display text-lg font-bold text-white uppercase">
+                  Просмотры сайта и карточек (без cookies)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshAnalytics()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#18181B] border border-zinc-700 hover:border-[#A3E635] text-xs text-zinc-200 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Обновить</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                <p className="text-[11px] uppercase text-zinc-400">Открытий сайта (всего)</p>
+                <p className="font-mono text-2xl font-bold text-white mt-1">
+                  {analyticsStats?.totalSiteViews ?? 0}
+                </p>
+                <p className="text-[11px] text-[#A3E635] mt-1 font-mono">
+                  Сегодня: {analyticsStats?.dailySiteViews?.[todayMinskKey] ?? 0}
+                </p>
+              </div>
+              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                <p className="text-[11px] uppercase text-zinc-400">Просмотров вещей</p>
+                <p className="font-mono text-2xl font-bold text-[#A3E635] mt-1">
+                  {analyticsStats?.totalProductViews ?? 0}
+                </p>
+                <p className="text-[11px] text-zinc-400 mt-1 font-mono">
+                  Сегодня: {analyticsStats?.dailyProductViews?.[todayMinskKey] ?? 0}
+                </p>
+              </div>
+              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                <p className="text-[11px] uppercase text-zinc-400">Переходов в каталог</p>
+                <p className="font-mono text-2xl font-bold text-sky-400 mt-1">
+                  {analyticsStats?.pageViews?.catalog ?? 0}
+                </p>
+                <p className="text-[11px] text-zinc-500 mt-1 font-mono">
+                  Главная: {analyticsStats?.pageViews?.home ?? 0}
+                </p>
+              </div>
+              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                <p className="text-[11px] uppercase text-zinc-400">Примерки и о шоуруме</p>
+                <p className="font-mono text-2xl font-bold text-zinc-200 mt-1">
+                  {(analyticsStats?.pageViews?.fittings ?? 0) + (analyticsStats?.pageViews?.about ?? 0)}
+                </p>
+                <p className="text-[11px] text-zinc-500 mt-1 font-mono">
+                  Примерки: {analyticsStats?.pageViews?.fittings ?? 0}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
+              <div className="lg:col-span-5 space-y-2.5">
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Активность по дням (7 дней)
+                </p>
+                <div className="space-y-2 bg-[#09090B] border border-zinc-800/80 p-4">
+                  {recentDailyTraffic.map((d) => {
+                    const maxSite = Math.max(1, ...recentDailyTraffic.map((x) => x.siteViews));
+                    const widthPct = Math.round((d.siteViews / maxSite) * 100);
+                    return (
+                      <div key={d.key} className="grid grid-cols-[44px_1fr_auto] items-center gap-3 text-xs font-mono">
+                        <span className="text-zinc-400">{d.label}</span>
+                        <div className="h-2 bg-zinc-900 overflow-hidden">
+                          <div
+                            className="h-full bg-[#A3E635]"
+                            style={{ width: `${d.siteViews > 0 ? Math.max(4, widthPct) : 0}%` }}
+                          />
+                        </div>
+                        <span className="text-zinc-300 tabular-nums">
+                          {d.siteViews} / {d.productViews} вещ.
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 space-y-2.5">
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Самые просматриваемые вещи
+                </p>
+                {topViewedProducts.length === 0 ? (
+                  <div className="bg-[#09090B] border border-zinc-800/80 p-6 text-xs text-zinc-500 text-center">
+                    Статистика просмотров появится сразу после первых открытий карточек на сайте.
+                  </div>
+                ) : (
+                  <div className="bg-[#09090B] border border-zinc-800/80 divide-y divide-zinc-800/80">
+                    {topViewedProducts.map((item, idx) => (
+                      <div key={item.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="font-mono text-xs text-zinc-500 w-5 shrink-0">
+                            {idx + 1}.
+                          </span>
+                          <div className="w-9 h-11 bg-[#141417] border border-zinc-800 overflow-hidden shrink-0">
+                            <SafeImage
+                              src={item.product.images[0]}
+                              alt={item.product.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate max-w-[200px] sm:max-w-[280px]">
+                              {item.product.title}
+                            </p>
+                            <p className="text-[11px] font-mono text-zinc-500">
+                              {item.product.price} BYN · {CATEGORY_LABELS[item.product.category]}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 bg-[#18181B] border border-zinc-700 font-mono text-xs font-bold text-[#A3E635] shrink-0">
+                          {item.views} просм.
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Main 4 Stats Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-[#111114] border border-zinc-800 p-5 space-y-2">
@@ -947,11 +1192,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
                     Счётчик интереса покупателей
                   </h2>
                 </div>
-                <span className="text-xs text-zinc-400">Топ примерок и избранного</span>
+                <span className="text-xs text-zinc-400">Топ добавлений в корзину</span>
               </div>
 
               <p className="text-xs text-zinc-400 leading-relaxed">
-                Позиции, которые посетители сайта чаще всего добавляют в список <strong>«Хочу померить»</strong> перед походом в шоурум на ул. Веры Хоружей 3 и в <strong>«Избранное»</strong>:
+                Позиции, которые посетители сайта чаще всего добавляют в <strong>«Корзину»</strong>:
               </p>
 
               <div className="divide-y divide-zinc-800/80">
@@ -986,14 +1231,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="flex items-center gap-1.5 px-2 py-1 bg-zinc-800/80 border border-zinc-700/60 text-xs">
                         <span className="text-[#A3E635] font-mono font-bold">
-                          {item.fittings}
+                          {item.fittings + item.wishlist}
                         </span>
-                        <span className="text-zinc-400 text-[10px]">примерок</span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 px-2 py-1 bg-zinc-800/80 border border-zinc-700/60 text-xs">
-                        <Heart className="w-3 h-3 text-pink-400 fill-pink-400/40" />
-                        <span className="text-zinc-200 font-mono font-bold">{item.wishlist}</span>
+                        <span className="text-zinc-400 text-[10px]">в корзине</span>
                       </div>
 
                       <button
@@ -1138,6 +1378,146 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
                   className="w-full bg-[#18181B] border border-zinc-700 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#A3E635]"
                 />
               </div>
+
+              {(
+                [
+                  {
+                    key: 'store' as const,
+                    title: 'Фотографии магазина (слайдер на странице «О проекте»)',
+                    hint: 'Горизонтальный свайпаемый слайдер с фотографиями шоурума.',
+                    photos: storePhotosInput,
+                    emptyText: 'Фотографии магазина не добавлены. Можно загрузить свои или вернуть стандартные.',
+                    resetLabel: 'Сбросить фото магазина',
+                    onReset: () => {
+                      setStorePhotosInput([...DEFAULT_STORE_PHOTOS]);
+                      showToast('Возвращены стандартные фото шоурума. Нажмите «Сохранить настройки афиши»');
+                    },
+                  },
+                  {
+                    key: 'findUs' as const,
+                    title: 'Фото-инструкция «Как нас найти?» (страница /find-us)',
+                    hint: 'Закрепляется под схемой маршрута до офиса 308: ориентиры входа, лестницы и двери.',
+                    photos: findUsPhotosInput,
+                    emptyText: 'Пока нет фото-инструкции. Загрузите 1–6 кадров входа, лестницы и двери в офис 308.',
+                    resetLabel: findUsPhotosInput.length > 0 ? 'Очистить всё' : undefined,
+                    onReset:
+                      findUsPhotosInput.length > 0
+                        ? () => {
+                            setFindUsPhotosInput([]);
+                            showToast('Список фото-инструкции очищен. Нажмите «Сохранить настройки афиши»');
+                          }
+                        : undefined,
+                  },
+                ]
+              ).map((gallery) => {
+                const isUploading = galleryUploadingTarget === gallery.key;
+                return (
+                  <div key={gallery.key} className="space-y-3 pt-4 border-t border-zinc-800">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <ImageIcon className="w-4 h-4 text-[#A3E635] shrink-0" />
+                          <span className="text-xs uppercase font-bold text-white tracking-wider">
+                            {gallery.title}
+                          </span>
+                          <span className="text-[11px] font-mono text-zinc-400">
+                            ({gallery.photos.length}/24)
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-400 mt-1">{gallery.hint}</p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <label
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                            isUploading
+                              ? 'border-zinc-700 bg-zinc-800 text-zinc-400 cursor-wait'
+                              : 'border-[#A3E635]/50 bg-[#A3E635]/10 text-[#A3E635] hover:bg-[#A3E635]/20'
+                          }`}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{isUploading ? 'Загрузка...' : 'Добавить фото'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            disabled={isUploading}
+                            onChange={(e) => handleGalleryUpload(e, gallery.key)}
+                            className="hidden"
+                          />
+                        </label>
+                        {gallery.resetLabel && gallery.onReset && (
+                          <button
+                            type="button"
+                            onClick={gallery.onReset}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold uppercase tracking-wider border border-zinc-700 bg-[#18181B] text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>{gallery.resetLabel}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {gallery.photos.length === 0 ? (
+                      <div className="p-4 bg-[#18181B] border border-dashed border-zinc-800 text-xs text-zinc-400">
+                        {gallery.emptyText}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2.5">
+                        {gallery.photos.map((photoUrl, idx) => (
+                          <div
+                            key={`${gallery.key}-${idx}-${photoUrl}`}
+                            className="bg-[#18181B] border border-zinc-800 flex flex-col overflow-hidden"
+                          >
+                            <div className="relative aspect-[3/4] bg-[#09090B] overflow-hidden">
+                              <img
+                                src={photoUrl}
+                                alt={`${gallery.title} #${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute top-1 left-1 px-1.5 py-0.5 bg-black/80 text-[10px] font-mono text-zinc-200 border border-zinc-700">
+                                #{idx + 1}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-1 px-1.5 py-1.5 bg-[#121215] border-t border-zinc-800">
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => moveGalleryPhoto(gallery.key, idx, -1)}
+                                  disabled={idx === 0}
+                                  title="Сдвинуть левее"
+                                  className="px-2 py-1 text-xs font-bold border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  ←
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveGalleryPhoto(gallery.key, idx, 1)}
+                                  disabled={idx === gallery.photos.length - 1}
+                                  title="Сдвинуть правее"
+                                  className="px-2 py-1 text-xs font-bold border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  →
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => removeGalleryPhoto(gallery.key, idx)}
+                                title="Удалить фото"
+                                aria-label="Удалить фото"
+                                className="p-1.5 border border-zinc-700 text-red-400 hover:text-red-300 hover:border-red-500/60 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
               <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-zinc-800">
                 <button
@@ -1368,7 +1748,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
               </h2>
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Вы можете задать новый пароль для доступа к панели. Он сохраняется в защищённом виде (хэш SHA-256 с солью) в облачной базе и сразу начинает действовать на всех устройствах, отменяя старый пароль.
+              Вы можете задать новый пароль для доступа к панели. Он сохраняется на сервере в защищённом виде (хэш scrypt с уникальной солью) и сразу начинает действовать, отменяя старый пароль.
             </p>
 
             {passChangeSuccess && (
@@ -1473,6 +1853,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
             setEditingProduct(null);
           }}
         />
+      )}
+
+      {/* AI Drop Batch Import Modal */}
+      {showAiImportModal && (
+        <AdminAiImportModal onClose={() => setShowAiImportModal(false)} />
       )}
     </div>
   );

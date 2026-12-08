@@ -9,7 +9,7 @@ interface AdminVkSyncTabProps {
 }
 
 export const AdminVkSyncTab: React.FC<AdminVkSyncTabProps> = ({ onOpenDrafts }) => {
-  const { user, importVkItems, importVkDrafts, showToast } = useStore();
+  const { importVkItems, importVkDrafts, showToast } = useStore();
 
   const [albumId, setAlbumId] = useState('https://vk.ru/album-139575762_241285866');
   const [importing, setImporting] = useState(false);
@@ -33,12 +33,11 @@ export const AdminVkSyncTab: React.FC<AdminVkSyncTabProps> = ({ onOpenDrafts }) 
 
     setImporting(true);
     try {
-      const idToken = await user?.getIdToken();
       const res = await fetch('/api/vk/import', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },
         body: JSON.stringify({ albumId: trimmed, albumUrl: trimmed }),
       });

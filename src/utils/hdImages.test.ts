@@ -26,17 +26,20 @@ test('pickVkResolutionUrl selects highest fitting width <= preferredMaxWidth and
   assert.equal(pickVkResolutionUrl(nonVk, 1620), nonVk);
 });
 
-test('public/data/productHdImages.json contains valid https VK URLs matching seedProducts', () => {
+test('public/data/productHdImages.json contains valid local HD WebP paths matching seedProducts', () => {
   const seed = JSON.parse(fs.readFileSync('public/data/seedProducts.json', 'utf8'));
   const hdMap = JSON.parse(fs.readFileSync('public/data/productHdImages.json', 'utf8'));
   const seedIds = new Set(seed.map((p: { id: string }) => p.id));
 
   const entries = Object.entries(hdMap as Record<string, string>);
-  assert.ok(entries.length >= 1400, `Expected >= 1400 HD entries, got ${entries.length}`);
+  assert.ok(entries.length >= 1600, `Expected >= 1600 HD entries, got ${entries.length}`);
 
   for (const [id, url] of entries) {
     assert.ok(seedIds.has(id), `HD manifest contains unknown product ID: ${id}`);
-    assert.ok(url.startsWith('https://'), `Expected https URL for ${id}`);
-    assert.ok(/[?&]cs=\d+x\d+/.test(url), `Expected cs= width param for ${id}`);
+    assert.equal(url, `/assets/products-hd/${id}.webp`, `Expected local HD path for ${id}`);
+    assert.ok(
+      fs.existsSync(`public${url}`),
+      `Missing local HD file on disk: public${url}`
+    );
   }
 });

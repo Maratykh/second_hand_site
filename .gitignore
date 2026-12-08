@@ -1,6 +1,11 @@
 node_modules/
 build/
 dist/
+dist-server/
+deploy_domainby/
+deploy_domainby.zip
+upload_to_ispmgr/
+storage/
 coverage/
 .DS_Store
 *.log
@@ -8,3 +13,6 @@ coverage/
 !.env.example
 clothes.txt
 scratch/
+newa.py
+новыефото0412.txt
+фото/
