@@ -6,6 +6,13 @@ import { ALL_SIZES, BRAND_INFO, CATEGORY_LABELS, CATEGORY_SUBCATEGORIES, CLOTHIN
 import { CurrencyToggle } from '../components/CurrencyToggle';
 import { ProductCard } from '../components/ProductCard';
 import { buildCartOrderMessage, buildCartOrderTelegramUrl, BYN_TO_RUB_RATE, convertPrice, copyTextQuietly, formatPrice } from '../utils/storeLogic';
+import {
+  clearCatalogReturnSnapshot,
+  normalizeCatalogHash,
+  readCatalogReturnSnapshot,
+  saveCatalogReturnSnapshot,
+  type CatalogReturnSnapshot,
+} from '../utils/catalogReturnState';
 import type { AppRoute } from '../components/Header';
 
 interface CatalogPageProps {
@@ -29,43 +36,33 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     ? (initialCategory as ProductCategory)
     : 'all';
 
-  const [savedCatalogSnapshot] = useState<{
-    subCategory?: string;
-    sizeMode?: 'clothing' | 'shoes';
-    selectedSizes?: ProductSize[];
-    minPrice?: string;
-    maxPrice?: string;
-    sort?: 'newest' | 'price-asc' | 'price-desc';
-    visibleLimit?: number;
-    scrollY?: number;
-  } | null>(() => {
-    try {
-      const raw = window.sessionStorage.getItem('lavka_catalog_return_v1');
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { hash?: string } & Record<string, unknown>;
-      const curHash = `${window.location.pathname}${window.location.search}` || '/catalog';
-      return parsed.hash === curHash ? (parsed as any) : null;
-    } catch {
-      return null;
-    }
+  const [savedCatalogSnapshot] = useState<CatalogReturnSnapshot | null>(() => {
+    const curHash = normalizeCatalogHash();
+    return readCatalogReturnSnapshot(curHash);
   });
 
-  const [category, setCategory] = useState<ProductCategory | 'all'>(validInitialCat);
+  const savedCategory: ProductCategory | 'all' | undefined =
+    savedCatalogSnapshot?.category === 'all' ||
+    PRODUCT_CATEGORIES.some((c) => c.key === savedCatalogSnapshot?.category)
+      ? savedCatalogSnapshot?.category
+      : undefined;
+
+  const [category, setCategory] = useState<ProductCategory | 'all'>(savedCategory ?? validInitialCat);
   const [subCategory, setSubCategory] = useState<string>(savedCatalogSnapshot?.subCategory || 'all');
   const [sizeMode, setSizeMode] = useState<'clothing' | 'shoes'>(
-    savedCatalogSnapshot?.sizeMode || (validInitialCat === 'shoes' ? 'shoes' : 'clothing')
+    savedCatalogSnapshot?.sizeMode || ((savedCategory ?? validInitialCat) === 'shoes' ? 'shoes' : 'clothing')
   );
   const [selectedSizes, setSelectedSizes] = useState<ProductSize[]>(
     Array.isArray(savedCatalogSnapshot?.selectedSizes) ? savedCatalogSnapshot.selectedSizes : []
   );
   const [minPrice, setMinPrice] = useState<string>(savedCatalogSnapshot?.minPrice || '');
   const [maxPrice, setMaxPrice] = useState<string>(savedCatalogSnapshot?.maxPrice || '');
-  const [search, setSearch] = useState(initialSearch);
+  const [search, setSearch] = useState(savedCatalogSnapshot?.search ?? initialSearch);
   const [sort, setSort] = useState<'newest' | 'price-asc' | 'price-desc'>(
     savedCatalogSnapshot?.sort || 'newest'
   );
   const [stockFilter, setStockFilter] = useState<'all' | 'inStock' | 'sold'>(
-    isAdmin && initialInStock === false ? 'all' : 'inStock'
+    savedCatalogSnapshot?.stockFilter ?? (isAdmin && initialInStock === false ? 'all' : 'inStock')
   );
   const effectiveStockFilter: 'all' | 'inStock' | 'sold' = isAdmin ? stockFilter : 'inStock';
 
@@ -120,37 +117,35 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   // Save current filters + pagination + scrollY before navigating to a product card
   const handleSelectProduct = (productId: string) => {
-    try {
-      window.sessionStorage.setItem(
-        'lavka_catalog_return_v1',
-        JSON.stringify({
-          hash: `${window.location.pathname}${window.location.search}` || '/catalog',
-          scrollY: window.scrollY,
-          visibleLimit,
-          subCategory,
-          sizeMode,
-          selectedSizes,
-          minPrice,
-          maxPrice,
-          sort,
-        })
-      );
-    } catch {}
+    saveCatalogReturnSnapshot({
+      hash: normalizeCatalogHash(),
+      scrollY: window.scrollY,
+      visibleLimit,
+      category,
+      subCategory,
+      sizeMode,
+      selectedSizes,
+      minPrice,
+      maxPrice,
+      search,
+      sort,
+      stockFilter,
+    });
     onNavigate({ page: 'product', productId });
   };
 
   // Restore catalog scroll position after returning from a product page
   React.useEffect(() => {
     if (productsLoading || !savedCatalogSnapshot) return;
-    try {
-      window.sessionStorage.removeItem('lavka_catalog_return_v1');
-      if (typeof savedCatalogSnapshot.scrollY === 'number' && savedCatalogSnapshot.scrollY > 0) {
-        const y = savedCatalogSnapshot.scrollY;
+    clearCatalogReturnSnapshot();
+    if (typeof savedCatalogSnapshot.scrollY === 'number' && savedCatalogSnapshot.scrollY > 0) {
+      const y = savedCatalogSnapshot.scrollY;
+      window.requestAnimationFrame(() => {
         window.requestAnimationFrame(() => {
           window.scrollTo({ top: y, left: 0, behavior: 'instant' });
         });
-      }
-    } catch {}
+      });
+    }
   }, [productsLoading, savedCatalogSnapshot]);
 
   React.useEffect(() => {

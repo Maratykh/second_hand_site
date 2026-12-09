@@ -95,3 +95,57 @@ test('parseAiDropJsonDetailed recovers completed cards from truncated JSON and m
   assert.equal(combined.drafts.length, 2);
   assert.equal(combined.drafts[1].title, 'Флис Kappa');
 });
+
+test('parseAiDropJsonDetailed heals Gemini mid-object code-block splits and ignores orphan measurements', () => {
+  const geminiSplitFullReply = `\`\`\`json
+[
+  {
+    "title": "Комбинезон Retro",
+    "category": "ski",
+    "sizes": ["M"],
+    "price": 155,
+    "era": "90-e",
+\`\`\`
+Используйте код с осторожностью.
+    "condition": "Отличное",
+    "description": "Яркий винтажный комбез.",
+    "measurements": {"length": "", "width": "", "sleeve": ""},
+    "photos": [1],
+    "featured": false
+  },
+  {
+    "title": "Комбинезон SPL",
+    "category": "ski",
+    "sizes": ["L"],
+    "price": 165,
+    "photos": [2]
+  }
+]`;
+
+  const healed = parseAiDropJsonDetailed(geminiSplitFullReply, 2);
+  assert.equal(healed.wasTruncated, false);
+  assert.equal(healed.drafts.length, 2);
+  assert.equal(healed.drafts[0].title, 'Комбинезон Retro');
+  assert.equal(healed.drafts[1].title, 'Комбинезон SPL');
+
+  const geminiSecondHalfOnly = `
+    "condition": "Отличное",
+    "description": "Яркий винтажный комбез.",
+    "measurements": {"length": "", "width": "", "sleeve": ""},
+    "photos": [1],
+    "featured": false
+  },
+  {
+    "title": "Комбинезон SPL",
+    "category": "ski",
+    "sizes": ["L"],
+    "price": 165,
+    "photos": [2]
+  }
+]`;
+
+  const recoveredSecondHalf = parseAiDropJsonDetailed(geminiSecondHalfOnly, 2);
+  assert.equal(recoveredSecondHalf.wasTruncated, true);
+  assert.equal(recoveredSecondHalf.drafts.length, 1);
+  assert.equal(recoveredSecondHalf.drafts[0].title, 'Комбинезон SPL');
+});

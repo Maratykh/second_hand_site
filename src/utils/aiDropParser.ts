@@ -7,7 +7,7 @@ export const AI_DROP_MASTER_PROMPT = `Ты — ассистент винтажн
 В PDF: 1 страница = 1 фото, в левом верхнем углу кадра напечатан его точный номер (#1, #2...). Используй именно его в "photos". Если фото отправлены картинками — нумеруй по порядку с 1.
 Несколько фото одной вещи объединяй в один объект ("photos":[1,2]).
 
-ВЕРНИ ТОЛЬКО компактный валидный JSON-массив внутри \`\`\`json ... \`\`\` без комментариев до или после (чтобы даже 80+ вещей поместились в один ответ, пиши максимально кратко и без пустых полей).
+ВЕРНИ ТОЛЬКО компактный валидный JSON-массив строго внутри ОДНОГО цельного блока \`\`\`json ... \`\`\` от [ до ] без разрыва и без комментариев до или после (чтобы 40–80 вещей поместились в один ответ, пиши максимально кратко и без пустых полей).
 
 Формат элемента:
 {"title":"Тип + Бренд","category":"...","sizes":["L"],"price":90,"description":"Коротко цвет, деталь, нюанс если есть.","photos":[1]}
@@ -212,9 +212,31 @@ function unwrapItemsList(parsed: unknown): unknown[] {
   return [];
 }
 
+function cleanLlmUiNoise(text: string): string {
+  return text
+    .replace(/```(?:json)?/gi, '')
+    .replace(
+      /^[ \t]*(?:Используйте код с осторожностью\.?|Use code with caution\.?|Копировать код|Copy code)[ \t]*$/gim,
+      ''
+    )
+    .trim();
+}
+
+function isLikelyAiDropItem(obj: Record<string, unknown>): boolean {
+  return (
+    'title' in obj ||
+    'name' in obj ||
+    'category' in obj ||
+    'price' in obj ||
+    'photos' in obj ||
+    'photo' in obj
+  );
+}
+
 /**
  * Recovers complete JSON objects even when an LLM reply is truncated mid-stream,
- * has multiple ```json blocks ("Continue"), or has trailing text/commas.
+ * splits one JSON object across a closed markdown fence ("Используйте код с осторожностью."),
+ * has multiple ```json blocks ("Continue"), or starts mid-object in a pasted second half.
  */
 function extractJsonItemsRecoverably(rawText: string): { items: unknown[]; wasTruncated: boolean } {
   const trimmed = rawText.trim();
@@ -222,7 +244,7 @@ function extractJsonItemsRecoverably(rawText: string): { items: unknown[]; wasTr
     throw new Error('Вставьте ответ от нейросети (JSON-код).');
   }
 
-  // 1. Collect all complete ```json ... ``` blocks if present and valid
+  // 1. Collect all complete ```json ... ``` blocks if present and valid (with no un-fenced continuation after them)
   const fenceMatches = Array.from(trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi));
   if (fenceMatches.length > 0) {
     const combinedFromFences: unknown[] = [];
@@ -235,21 +257,31 @@ function extractJsonItemsRecoverably(rawText: string): { items: unknown[]; wasTr
       }
       combinedFromFences.push(...unwrapItemsList(parsed));
     }
-    if (allFencesValid && combinedFromFences.length > 0 && !/```json[\s\S]*$/i.test(trimmed.slice(fenceMatches[fenceMatches.length - 1].index! + fenceMatches[fenceMatches.length - 1][0].length))) {
+    const lastFence = fenceMatches[fenceMatches.length - 1];
+    const trailingAfterLastFence = cleanLlmUiNoise(
+      trimmed.slice((lastFence.index ?? 0) + lastFence[0].length)
+    );
+    if (
+      allFencesValid &&
+      combinedFromFences.length > 0 &&
+      !/[{[\]"}]/.test(trailingAfterLastFence)
+    ) {
       return { items: combinedFromFences, wasTruncated: false };
     }
   }
 
-  // 2. Direct parse of clean single JSON payload
-  const strippedFences = trimmed.replace(/```(?:json)?/gi, '').trim();
-  const direct = tryParseJsonFragment(strippedFences);
+  // 2. Direct parse after stripping markdown fences & Gemini/ChatGPT UI labels ("Используйте код с осторожностью.")
+  const cleaned = cleanLlmUiNoise(trimmed);
+  const direct = tryParseJsonFragment(cleaned);
   if (direct !== undefined) {
     return { items: unwrapItemsList(direct), wasTruncated: false };
   }
 
-  // 3. Balanced top-level object scanner (survives truncated tail and multi-part "Continue" pastes)
-  const unwrapped = strippedFences.replace(/^\s*\{\s*"(?:items|products)"\s*:\s*/i, '');
+  // 3. Balanced top-level object scanner (survives truncated head/tail and multi-part "Continue" pastes)
+  const unwrapped = cleaned.replace(/^\s*\{\s*"(?:items|products)"\s*:\s*/i, '');
   const recovered: unknown[] = [];
+  let firstAcceptedObjStart = -1;
+  let lastAcceptedObjEnd = -1;
   let inString = false;
   let escaped = false;
   let objDepth = 0;
@@ -282,7 +314,14 @@ function extractJsonItemsRecoverably(rawText: string): { items: unknown[]; wasTr
         if (objDepth === 0 && objStart !== -1) {
           const slice = unwrapped.slice(objStart, i + 1);
           const parsedObj = tryParseJsonFragment(slice);
-          if (parsedObj && typeof parsedObj === 'object' && !Array.isArray(parsedObj)) {
+          if (
+            parsedObj &&
+            typeof parsedObj === 'object' &&
+            !Array.isArray(parsedObj) &&
+            isLikelyAiDropItem(parsedObj as Record<string, unknown>)
+          ) {
+            if (firstAcceptedObjStart === -1) firstAcceptedObjStart = objStart;
+            lastAcceptedObjEnd = i + 1;
             recovered.push(parsedObj);
           }
           objStart = -1;
@@ -295,9 +334,11 @@ function extractJsonItemsRecoverably(rawText: string): { items: unknown[]; wasTr
     throw new Error('JSON повреждён или обрезан в самом начале. Попросите нейросеть повторить вывод.');
   }
 
-  const tailAfterLastObj = unwrapped.slice(unwrapped.lastIndexOf('}') + 1);
-  const wasTruncated = objDepth > 0 || inString || !tailAfterLastObj.includes(']');
-  return { items: recovered, wasTruncated };
+  const headBeforeFirstObj = unwrapped.slice(0, firstAcceptedObjStart).trim();
+  const tailAfterLastObj = unwrapped.slice(lastAcceptedObjEnd).trim();
+  const headWasCut = headBeforeFirstObj.length > 0 && !/^[\[\s,]*$/.test(headBeforeFirstObj);
+  const tailWasCut = objDepth > 0 || inString || (tailAfterLastObj.length > 0 && !/^[\]\s,]*$/.test(tailAfterLastObj));
+  return { items: recovered, wasTruncated: headWasCut || tailWasCut };
 }
 
 export interface ParsedAiDropResult {

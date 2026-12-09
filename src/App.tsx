@@ -85,7 +85,11 @@ function routeToPath(route: AppRoute): string {
   }
 }
 
-const CATALOG_RETURN_STORAGE_KEY = 'lavka_catalog_return_v1';
+import {
+  clearCatalogReturnSnapshot,
+  mergeCatalogReturnScroll,
+  readCatalogReturnSnapshot,
+} from './utils/catalogReturnState';
 
 const AppShell: React.FC = () => {
   const [route, setRoute] = useState<AppRoute>(() => parseLocationToRoute());
@@ -144,33 +148,18 @@ const AppShell: React.FC = () => {
       const targetPath = routeToPath(next);
 
       if (route.page === 'catalog' && next.page === 'product') {
-        try {
-          window.sessionStorage.setItem(
-            CATALOG_RETURN_STORAGE_KEY,
-            JSON.stringify({
-              hash: `${window.location.pathname}${window.location.search}` || '/catalog',
-              scrollY: window.scrollY,
-            })
-          );
-        } catch {}
+        mergeCatalogReturnScroll(`${window.location.pathname}${window.location.search}` || '/catalog', window.scrollY);
       } else if (next.page === 'product' || (next.page === 'catalog' && route.page !== 'product')) {
-        try {
-          window.sessionStorage.removeItem(CATALOG_RETURN_STORAGE_KEY);
-        } catch {}
+        clearCatalogReturnSnapshot();
       }
 
       if (route.page === 'product' && next.page === 'catalog' && !next.category && !next.search && next.inStock === undefined) {
-        try {
-          const raw = window.sessionStorage.getItem(CATALOG_RETURN_STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw) as { hash?: string };
-            if (parsed.hash && parsed.hash.startsWith('/catalog')) {
-              window.history.pushState(null, '', parsed.hash);
-              setRoute(parseUrlStringToRoute(parsed.hash));
-              return;
-            }
-          }
-        } catch {}
+        const parsed = readCatalogReturnSnapshot();
+        if (parsed?.hash && parsed.hash.startsWith('/catalog')) {
+          window.history.pushState(null, '', parsed.hash);
+          setRoute(parseUrlStringToRoute(parsed.hash));
+          return;
+        }
       }
 
       const currentFullPath = `${window.location.pathname}${window.location.search}`;
