@@ -4,6 +4,7 @@ import {
   Check,
   ClipboardPaste,
   Copy,
+  FileDown,
   ImagePlus,
   Loader2,
   Sparkles,
@@ -18,6 +19,7 @@ import {
   type ParsedAiDropDraft,
   parseAiDropJson,
 } from '../../utils/aiDropParser';
+import { buildDropPdfFromFiles } from '../../utils/dropPdfBuilder';
 
 interface AdminAiImportModalProps {
   onClose: () => void;
@@ -41,6 +43,8 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
   const [showPromptText, setShowPromptText] = useState(false);
 
   const [importing, setImporting] = useState(false);
+  const [buildingPdf, setBuildingPdf] = useState(false);
+  const [pdfProgressText, setPdfProgressText] = useState('');
   const [progressText, setProgressText] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -93,15 +97,17 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
     }
   };
 
-  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = Array.from(e.target.files || []);
-    if (selected.length === 0) return;
-    const nextItems: AttachedFileItem[] = selected.map((file, idx) => ({
+  const buildAttachedItems = (selected: File[]): AttachedFileItem[] =>
+    selected.map((file, idx) => ({
       id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       file,
       previewUrl: URL.createObjectURL(file),
     }));
-    setFiles((prev) => [...prev, ...nextItems]);
+
+  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files || []);
+    if (selected.length === 0) return;
+    setFiles((prev) => [...prev, ...buildAttachedItems(selected)]);
     e.target.value = '';
   };
 
@@ -111,6 +117,46 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
       if (target) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((f) => f.id !== id);
     });
+  };
+
+  const generateAndDownloadPdf = async (targetFiles: AttachedFileItem[]) => {
+    if (targetFiles.length === 0) return;
+    setBuildingPdf(true);
+    setSubmitError(null);
+    try {
+      const pdfBlob = await buildDropPdfFromFiles(
+        targetFiles.map((item) => item.file),
+        {
+          maxDim: 1024,
+          quality: 0.78,
+          onProgress: (cur, total) => setPdfProgressText(`Склейка PDF: ${cur} / ${total}`),
+        }
+      );
+      const url = URL.createObjectURL(pdfBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `lavka-drop-${targetFiles.length}-foto.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      const sizeMb = (pdfBlob.size / (1024 * 1024)).toFixed(1);
+      showToast(`PDF (${targetFiles.length} фото, ${sizeMb} МБ) скачан! Закиньте его в Gemini с промптом.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Не удалось собрать PDF');
+    } finally {
+      setBuildingPdf(false);
+      setPdfProgressText('');
+    }
+  };
+
+  const handleBatchPdfFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (selected.length === 0) return;
+    const merged = [...files, ...buildAttachedItems(selected)];
+    setFiles(merged);
+    await generateAndDownloadPdf(merged);
   };
 
   const handleClearFiles = () => {
@@ -328,20 +374,59 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
                   Шаг 2. Прикрепите те же фото в том же порядке ({files.length})
                 </p>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Номера #1, #2, #3... свяжутся с полем <code className="text-zinc-200">"photos"</code> в коде.
+                  Номера #1, #2, #3... свяжутся с полем <code className="text-zinc-200">"photos"</code> в коде. Для обхода лимита в 10 фото выберите весь дроп (50–90 шт.) и нажмите «Склеить в PDF для ИИ» — на каждой странице пропечатается её точный номер.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {files.length > 0 && (
                   <button
                     type="button"
                     onClick={handleClearFiles}
-                    className="px-3 py-2 text-xs text-red-400 hover:text-red-300 border border-red-900/50 cursor-pointer"
+                    disabled={buildingPdf || importing}
+                    className="px-3 py-2 text-xs text-red-400 hover:text-red-300 border border-red-900/50 cursor-pointer disabled:opacity-50"
                   >
                     Очистить ({files.length})
                   </button>
                 )}
+
+                {files.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => void generateAndDownloadPdf(files)}
+                    disabled={buildingPdf || importing}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#A3E635]/15 hover:bg-[#A3E635]/25 border border-[#A3E635] text-xs font-bold text-[#A3E635] cursor-pointer disabled:opacity-50"
+                  >
+                    {buildingPdf ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
+                    <span>
+                      {buildingPdf
+                        ? pdfProgressText || 'Сборка PDF...'
+                        : `Склеить в PDF для ИИ (${files.length})`}
+                    </span>
+                  </button>
+                ) : (
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#A3E635]/15 hover:bg-[#A3E635]/25 border border-[#A3E635] text-xs font-bold text-[#A3E635] cursor-pointer">
+                    {buildingPdf ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
+                    <span>{buildingPdf ? pdfProgressText || 'Сборка PDF...' : '50+ фото → PDF для ИИ'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={buildingPdf || importing}
+                      onChange={(e) => void handleBatchPdfFilesSelected(e)}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+
                 <label className="inline-flex items-center gap-2 px-4 py-2 bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 hover:border-[#A3E635] text-xs font-semibold text-white cursor-pointer">
                   <ImagePlus className="w-4 h-4 text-[#A3E635]" />
                   <span>Выбрать фото</span>
@@ -349,6 +434,7 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
                     type="file"
                     accept="image/*"
                     multiple
+                    disabled={buildingPdf || importing}
                     onChange={handleFilesSelected}
                     className="hidden"
                   />
