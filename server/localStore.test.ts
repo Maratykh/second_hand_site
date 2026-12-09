@@ -145,6 +145,27 @@ test('setCatalogOrder and updateHeroSettings persist gallery photos and custom o
     await store.updateHeroSettings({ findUsPhotos: [] });
     assert.equal(store.getSnapshot().state.heroSettings.findUsPhotos?.length, 0);
     assert.equal(store.readUploadedPhoto(findUsPhotoId), null);
+
+    // Newly published products must be prepended to active customSortOrder so they appear first
+    const savedNew = await store.saveProduct({
+      productId: 'prod_brand_new_1',
+      product: {
+        title: 'Перчатки Nike',
+        description: 'Новые',
+        price: 45,
+        currency: 'BYN',
+        category: 'accessories',
+        sizes: ['ONE SIZE'],
+        images: [SAMPLE_WEBP_DATA_URL],
+        era: 'Винтаж / Y2K',
+        condition: 'Отличное',
+        status: 'published',
+        inStock: true,
+        featured: false,
+      },
+    });
+    assert.equal(savedNew.state.customSortOrder?.[0], 'prod_brand_new_1');
+    assert.deepEqual(savedNew.state.customSortOrder?.slice(0, 3), ['prod_brand_new_1', 'vk-2', 'vk-1']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

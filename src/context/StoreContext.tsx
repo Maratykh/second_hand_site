@@ -555,6 +555,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       if (customSortOrder.length > 0) {
+        const feedIds = new Set(publishedFeedProducts.map((item) => item.id));
         const orderRank = new Map<string, number>();
         customSortOrder.forEach((id, idx) => orderRank.set(id, idx));
         const originalIdx = new Map<string, number>();
@@ -563,6 +564,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const ra = orderRank.get(a.id);
           const rb = orderRank.get(b.id);
           if (ra !== undefined && rb !== undefined) return ra - rb;
+          // Newly published server feed products not yet saved into customSortOrder stay at the top
+          const aIsUnlistedFeed = ra === undefined && feedIds.has(a.id);
+          const bIsUnlistedFeed = rb === undefined && feedIds.has(b.id);
+          if (aIsUnlistedFeed !== bIsUnlistedFeed) return aIsUnlistedFeed ? -1 : 1;
           if (ra !== undefined) return -1;
           if (rb !== undefined) return 1;
           return (originalIdx.get(a.id) ?? 0) - (originalIdx.get(b.id) ?? 0);
@@ -571,7 +576,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       return merged;
     },
-    [deletedIds, productOverrides, stockOverrides, customSortOrder]
+    [publishedFeedProducts, deletedIds, productOverrides, stockOverrides, customSortOrder]
   );
 
   const allPublishedProducts = useMemo(

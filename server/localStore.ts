@@ -494,6 +494,14 @@ export function createLocalStore(storageRoot: string) {
     });
   }
 
+  const prependToCustomOrderIfActive = (state: LocalCatalogState, productId: string): void => {
+    if (Array.isArray(state.customSortOrder) && state.customSortOrder.length > 0) {
+      if (!state.customSortOrder.includes(productId)) {
+        state.customSortOrder = [productId, ...state.customSortOrder].slice(0, 2000);
+      }
+    }
+  };
+
   const init = getOrInitAuth();
 
   return {
@@ -561,6 +569,7 @@ export function createLocalStore(storageRoot: string) {
         if (cleanEntry.status === 'published') {
           delete state.productOverrides[productId];
           feed.items[productId] = cleanEntry;
+          prependToCustomOrderIfActive(state, productId);
         } else {
           delete feed.items[productId];
           state.productOverrides[productId] = cleanEntry;
@@ -592,6 +601,7 @@ export function createLocalStore(storageRoot: string) {
             };
           }
           state.productOverrides[productId] = { ...(fromOverrides || {}), status: 'published' };
+          prependToCustomOrderIfActive(state, productId);
         } else {
           if (fromFeed) {
             state.productOverrides[productId] = { ...fromFeed, status: 'draft', updatedAtMs: nowMs };
