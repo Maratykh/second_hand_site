@@ -17,7 +17,7 @@ import { CATEGORY_SUBCATEGORIES, PRODUCT_CATEGORIES, resolveProductSubCategoryKe
 import {
   AI_DROP_MASTER_PROMPT,
   type ParsedAiDropDraft,
-  parseAiDropJson,
+  parseAiDropJsonDetailed,
 } from '../../utils/aiDropParser';
 import { buildDropPdfFromFiles } from '../../utils/dropPdfBuilder';
 
@@ -38,6 +38,7 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
   const [jsonInput, setJsonInput] = useState('');
   const [drafts, setDrafts] = useState<ParsedAiDropDraft[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [parseTruncated, setParseTruncated] = useState(false);
   const [publishMode, setPublishMode] = useState<ProductStatus>('published');
   const [promptCopied, setPromptCopied] = useState(false);
   const [showPromptText, setShowPromptText] = useState(false);
@@ -64,14 +65,17 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
     if (!jsonInput.trim()) {
       setDrafts([]);
       setParseError(null);
+      setParseTruncated(false);
       return;
     }
     try {
-      const parsed = parseAiDropJson(jsonInput, files.length);
-      setDrafts(parsed);
+      const result = parseAiDropJsonDetailed(jsonInput, files.length);
+      setDrafts(result.drafts);
       setParseError(null);
+      setParseTruncated(result.wasTruncated);
     } catch (err) {
       setDrafts([]);
+      setParseTruncated(false);
       setParseError(err instanceof Error ? err.message : 'Не удалось разобрать JSON.');
     }
   }, [jsonInput, files.length]);
@@ -504,6 +508,21 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
               <div className="flex items-start gap-2 p-3 bg-red-950/30 border border-red-900/60 text-xs text-red-300">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{parseError}</span>
+              </div>
+            )}
+
+            {parseTruncated && drafts.length > 0 && (
+              <div className="flex items-start gap-2 p-3 bg-amber-950/30 border border-amber-700/60 text-xs text-amber-200">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                <span>
+                  Ответ нейросети обрезался на хвосте, но удалось восстановить{' '}
+                  <strong>{drafts.length}</strong> готовых карточек! Вы можете загрузить их прямо
+                  сейчас, а остаток (например{' '}
+                  <code>
+                    «Продолжи JSON начиная с #{Math.max(...drafts.flatMap((d) => d.photoIndices), drafts.length) + 1}»
+                  </code>
+                  ) дозапросить и доклеить ниже в это же поле.
+                </span>
               </div>
             )}
           </div>

@@ -2,51 +2,24 @@ import type { ProductCategory, ProductMeasurements, ProductSize } from '../types
 import { SCHEMA_LIMITS } from '../types/store';
 import { sanitizeMeasurements } from './storeLogic';
 
-export const AI_DROP_MASTER_PROMPT = `Ты — ассистент магазина винтажной и архивной одежды «Лавка Зомби» (Минск).
-Я прикреплю фотографии вещей (напрямую или внутри многостраничного PDF-файла).
-Если фото прикреплены в PDF: каждая страница = 1 фото, и в левом верхнем углу каждого кадра напечатан его точный номер (#1, #2, #3...). Всегда используй именно этот номер в поле "photos". Если фото отправлены картинками — нумеруй строго по порядку отправки начиная с 1.
-Если несколько фото относятся к ОДНОЙ и той же вещи (например, спереди, сзади, бирка) — объедини их номера в один объект ("photos": [1, 2]). Если на фото разные вещи — сделай отдельный объект на каждую вещь.
+export const AI_DROP_MASTER_PROMPT = `Ты — ассистент винтажного магазина «Лавка Зомби» (Минск).
+Я прикреплю фото вещей (картинками или одним многостраничным PDF).
+В PDF: 1 страница = 1 фото, в левом верхнем углу кадра напечатан его точный номер (#1, #2...). Используй именно его в "photos". Если фото отправлены картинками — нумеруй по порядку с 1.
+Несколько фото одной вещи объединяй в один объект ("photos":[1,2]).
 
-ТВОЯ ЗАДАЧА: вернуть ТОЛЬКО валидный JSON-массив внутри одного блока \`\`\`json ... \`\`\` без единого слова до или после него.
+ВЕРНИ ТОЛЬКО компактный валидный JSON-массив внутри \`\`\`json ... \`\`\` без комментариев до или после (чтобы даже 80+ вещей поместились в один ответ, пиши максимально кратко и без пустых полей).
 
-Строгая схема каждого объекта:
-{
-  "title": "Тип вещи + Бренд (коротко, 2-4 слова)",
-  "category": "jackets | shirts | tshirts | hoodies | pants | shoes | accessories | shorts | ski | sport_pants",
-  "sizes": ["S" или "M" или "L" или "XL" или "ONE SIZE" — для обуви EU строкой, например "42"],
-  "price": 110,
-  "era": "Винтаж / Y2K",
-  "condition": "Отличное",
-  "description": "1-2 коротких предложения по делу: цвет, фасон, материал или бирка, заметные нюансы если есть. Без воды и выдумок.",
-  "measurements": {
-    "length": "",
-    "width": "",
-    "sleeve": ""
-  },
-  "photos": [1],
-  "featured": false
-}
+Формат элемента:
+{"title":"Тип + Бренд","category":"...","sizes":["L"],"price":90,"description":"Коротко цвет, деталь, нюанс если есть.","photos":[1]}
 
-Правила заполнения:
-1. title пиши СТРОГО в коротком стиле каталога: «Тип вещи + Бренд» (2–4 слова, до 45 символов):
-   - Верно: "Куртка The North Face", "Комбинезон Snow Kool", "Флис Jack Wolfskin", "Свитшот Nike", "Джинсы Levi's", "Жилетка Puma", "Перчатки Vintage".
-   - Неверно: "Snow Kool горнолыжный комбинезон бордово-оранжевый" (бренд не ставь перед типом вещи, не пиши цвета, материалы, пол, состояние и цену в название — цвета и детали указывай только в description).
-   - Если бренд не читается или отсутствует, напиши "NN" или "Vintage" (например "Куртка NN", "Перчатки Vintage").
-2. category выбирай СТРОГО из 10 значений:
-   - "jackets" (куртки, ветровки, пуховики, жилетки, бомберы, плащи, коуч-куртки)
-   - "shirts" (рубашки, гавайки, овершоты)
-   - "tshirts" (майки, поло, футболки)
-   - "hoodies" (верхняя одежда: худи, зипки, свитшоты, свитеры, флиски, лонгсливы, олимпийки, мастерки)
-   - "pants" (джинсы, брюки, чиносы, карго)
-   - "shorts" (шорты)
-   - "ski" (горнолыжные куртки, штаны, комбинезоны, сноубордическая одежда)
-   - "sport_pants" (спортивные штаны, треники, джоггеры)
-   - "shoes" (кроссовки, кеды, ботинки)
-   - "accessories" (сумки, рюкзаки, шапки, кепки, перчатки, очки, ремни, украшения)
-3. price — целое число в BYN, кратное 5 (если цену не назвал я, ориентируйся: аксессуар/майка 25–55, свитшот/рубашка/штаны/флис 50–110, куртка/комбинезон/обувь 90–250).
-4. era — ставь "Винтаж / Y2K" (уточняй "80-е", "90-е", "Y2K", только если это явно видно). condition — коротко "Отличное" или "Хорошее" (если виден дефект, напиши "Есть нюанс" и поясни в description).
-5. measurements — заполняй (например "72 см"), ТОЛЬКО если замеры видны на фото или указаны в моей подписи, иначе оставляй пустыми "".
-6. Отвечай ТОЛЬКО блоком \`\`\`json [ ... ] \`\`\`. Никаких комментариев.`;
+Правила:
+1. Если на самом фото есть текстовая подпись (название, SIZE, цена BYN) — бери название, размер и цену в BYN точно с неё.
+2. title — СТРОГО 2–4 слова по формуле «Тип вещи + Бренд» (до 40 символов):
+   - Верно: "Куртка The North Face", "Комбинезон Snow Kool", "Флис Kappa", "Шапка Nike", "Перчатки Vintage".
+   - Неверно: "Snow Kool горнолыжный комбинезон бордово-оранжевый", "Nike полосатая вязаная шапка" (не ставь бренд раньше типа, не пиши цвета/материал/цену в title — они идут в description). Если бренда нет — пиши "Vintage" или "NN".
+3. category — строго одно из 10 значений: "jackets" (куртки, ветровки, пуховики, жилетки, бомберы, коучи), "shirts" (рубашки, гавайки), "tshirts" (майки, поло, футболки), "hoodies" (худи, зипки, свитшоты, свитеры, флиски, лонгсливы, олимпийки, мастерки), "pants" (джинсы, брюки, карго), "shorts" (шорты), "ski" (горнолыжные куртки, штаны, комбезы), "sport_pants" (спортштаны, джоггеры), "shoes" (кроссовки, обувь — размер числом EU, напр. "42"), "accessories" (сумки, кепки, шапки, перчатки, очки, ремни).
+4. price — целое число в BYN кратное 5 (если нет на фото: аксессуар 25–55, майка/рубашка/свитшот/штаны 45–110, куртка/комбез/обувь 90–250).
+5. Остальные поля: "measurements":{"length":"","width":"","sleeve":""}, "era", "condition" добавляй ТОЛЬКО если замеры видны на фото или есть дефект ("condition":"Есть нюанс"). Если всё стандартно — НЕ пиши пустые поля, чтобы сэкономить длину ответа.`;
 
 export interface ParsedAiDropDraft {
   tempId: string;
@@ -212,75 +185,137 @@ export function normalizeAiPrice(rawPrice: unknown): number {
   return Math.max(0, Math.min(SCHEMA_LIMITS.productPriceMax, parseInt(match[0], 10) || 0));
 }
 
-function extractJsonCandidate(rawText: string): unknown {
+function normalizeJsonNoise(text: string): string {
+  return text.replace(/,\s*([}\]])/g, '$1');
+}
+
+function tryParseJsonFragment(raw: string): unknown | undefined {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    try {
+      return JSON.parse(normalizeJsonNoise(raw));
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function unwrapItemsList(parsed: unknown): unknown[] {
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.items)) return obj.items;
+    if (Array.isArray(obj.products)) return obj.products;
+    return [obj];
+  }
+  return [];
+}
+
+/**
+ * Recovers complete JSON objects even when an LLM reply is truncated mid-stream,
+ * has multiple ```json blocks ("Continue"), or has trailing text/commas.
+ */
+function extractJsonItemsRecoverably(rawText: string): { items: unknown[]; wasTruncated: boolean } {
   const trimmed = rawText.trim();
   if (!trimmed) {
     throw new Error('Вставьте ответ от нейросети (JSON-код).');
   }
 
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenceMatch ? fenceMatch[1] : trimmed).trim();
-
-  const tryParse = (text: string): unknown => {
-    return JSON.parse(text);
-  };
-
-  try {
-    return tryParse(candidate);
-  } catch {
-    // Strip noise before first '[' or '{' and after matching last ']' or '}'
-    const firstBracket = candidate.indexOf('[');
-    const firstBrace = candidate.indexOf('{');
-    let start = -1;
-    let end = -1;
-    if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
-      start = firstBracket;
-      end = candidate.lastIndexOf(']');
-    } else if (firstBrace !== -1) {
-      start = firstBrace;
-      end = candidate.lastIndexOf('}');
+  // 1. Collect all complete ```json ... ``` blocks if present and valid
+  const fenceMatches = Array.from(trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi));
+  if (fenceMatches.length > 0) {
+    const combinedFromFences: unknown[] = [];
+    let allFencesValid = true;
+    for (const m of fenceMatches) {
+      const parsed = tryParseJsonFragment((m[1] || '').trim());
+      if (parsed === undefined) {
+        allFencesValid = false;
+        break;
+      }
+      combinedFromFences.push(...unwrapItemsList(parsed));
     }
-    if (start === -1 || end <= start) {
-      throw new Error('Не найден JSON-массив или объект в тексте ответа.');
+    if (allFencesValid && combinedFromFences.length > 0 && !/```json[\s\S]*$/i.test(trimmed.slice(fenceMatches[fenceMatches.length - 1].index! + fenceMatches[fenceMatches.length - 1][0].length))) {
+      return { items: combinedFromFences, wasTruncated: false };
     }
-    const sliced = candidate.slice(start, end + 1);
-    try {
-      return tryParse(sliced);
-    } catch {
-      // Fix common LLM trailing commas before ] or }
-      const cleaned = sliced.replace(/,\s*([}\]])/g, '$1');
-      try {
-        return tryParse(cleaned);
-      } catch {
-        throw new Error('JSON повреждён или обрезан. Попросите нейросеть повторить вывод строго целиком.');
+  }
+
+  // 2. Direct parse of clean single JSON payload
+  const strippedFences = trimmed.replace(/```(?:json)?/gi, '').trim();
+  const direct = tryParseJsonFragment(strippedFences);
+  if (direct !== undefined) {
+    return { items: unwrapItemsList(direct), wasTruncated: false };
+  }
+
+  // 3. Balanced top-level object scanner (survives truncated tail and multi-part "Continue" pastes)
+  const unwrapped = strippedFences.replace(/^\s*\{\s*"(?:items|products)"\s*:\s*/i, '');
+  const recovered: unknown[] = [];
+  let inString = false;
+  let escaped = false;
+  let objDepth = 0;
+  let objStart = -1;
+
+  for (let i = 0; i < unwrapped.length; i++) {
+    const ch = unwrapped[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+
+    if (ch === '{') {
+      if (objDepth === 0) objStart = i;
+      objDepth++;
+    } else if (ch === '}') {
+      if (objDepth > 0) {
+        objDepth--;
+        if (objDepth === 0 && objStart !== -1) {
+          const slice = unwrapped.slice(objStart, i + 1);
+          const parsedObj = tryParseJsonFragment(slice);
+          if (parsedObj && typeof parsedObj === 'object' && !Array.isArray(parsedObj)) {
+            recovered.push(parsedObj);
+          }
+          objStart = -1;
+        }
       }
     }
   }
+
+  if (recovered.length === 0) {
+    throw new Error('JSON повреждён или обрезан в самом начале. Попросите нейросеть повторить вывод.');
+  }
+
+  const tailAfterLastObj = unwrapped.slice(unwrapped.lastIndexOf('}') + 1);
+  const wasTruncated = objDepth > 0 || inString || !tailAfterLastObj.includes(']');
+  return { items: recovered, wasTruncated };
 }
 
-export function parseAiDropJson(
+export interface ParsedAiDropResult {
+  drafts: ParsedAiDropDraft[];
+  wasTruncated: boolean;
+}
+
+export function parseAiDropJsonDetailed(
   rawText: string,
   attachedPhotoCount = 0
-): ParsedAiDropDraft[] {
-  const parsed = extractJsonCandidate(rawText);
-
-  let rawList: unknown[];
-  if (Array.isArray(parsed)) {
-    rawList = parsed;
-  } else if (parsed && typeof parsed === 'object') {
-    const obj = parsed as Record<string, unknown>;
-    if (Array.isArray(obj.items)) rawList = obj.items;
-    else if (Array.isArray(obj.products)) rawList = obj.products;
-    else rawList = [obj];
-  } else {
-    throw new Error('Ожидался JSON-объект или массив товаров.');
-  }
+): ParsedAiDropResult {
+  const { items: rawList, wasTruncated } = extractJsonItemsRecoverably(rawText);
 
   if (rawList.length === 0) {
     throw new Error('Список товаров в JSON пуст.');
   }
 
-  return rawList.map((entry, idx) => {
+  const drafts = rawList.map((entry, idx) => {
     const item = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
     const title = String(item.title || item.name || '')
       .trim()
@@ -291,7 +326,7 @@ export function parseAiDropJson(
     const era = String(item.era || 'Винтаж / Y2K')
       .trim()
       .slice(0, SCHEMA_LIMITS.productEraMax);
-    const condition = String(item.condition || '9/10 — Отличное винтажное')
+    const condition = String(item.condition || 'Отличное')
       .trim()
       .slice(0, SCHEMA_LIMITS.productConditionMax);
     const description = String(item.description || '')
@@ -332,11 +367,20 @@ export function parseAiDropJson(
       sizes,
       price,
       era: era || 'Винтаж / Y2K',
-      condition: condition || 'Отличное селективное',
+      condition: condition || 'Отличное',
       description,
       ...(measurements ? { measurements } : {}),
       photoIndices: photoIndices.slice(0, SCHEMA_LIMITS.productImagesMax),
       featured: Boolean(item.featured),
     };
   });
+
+  return { drafts, wasTruncated };
+}
+
+export function parseAiDropJson(
+  rawText: string,
+  attachedPhotoCount = 0
+): ParsedAiDropDraft[] {
+  return parseAiDropJsonDetailed(rawText, attachedPhotoCount).drafts;
 }

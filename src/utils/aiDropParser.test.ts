@@ -6,6 +6,7 @@ import {
   normalizeAiPrice,
   normalizeAiSizes,
   parseAiDropJson,
+  parseAiDropJsonDetailed,
 } from './aiDropParser.ts';
 
 test('parseAiDropJson extracts markdown fenced JSON array and maps photos by 1-based index', () => {
@@ -67,4 +68,30 @@ test('normalize helpers and master prompt cover all valid category keys', () => 
   for (const key of ['jackets', 'shirts', 'tshirts', 'hoodies', 'pants', 'shoes', 'accessories']) {
     assert.ok(AI_DROP_MASTER_PROMPT.includes(key));
   }
+});
+
+test('parseAiDropJsonDetailed recovers completed cards from truncated JSON and multiple Continue blocks', () => {
+  const truncatedReply = `\`\`\`json
+  [
+    {"title":"Шапка Nike","category":"accessories","sizes":["ONE SIZE"],"price":30,"photos":[1]},
+    {"title":"Худи Adidas","category":"hoodies","sizes":["L"],"price":75,"photos":[2]},
+    {"title":"Куртка Columbia","category":"jackets","sizes":["XL"],"price":14`;
+
+  const recoveredTruncated = parseAiDropJsonDetailed(truncatedReply, 3);
+  assert.equal(recoveredTruncated.wasTruncated, true);
+  assert.equal(recoveredTruncated.drafts.length, 2);
+  assert.equal(recoveredTruncated.drafts[0].title, 'Шапка Nike');
+  assert.equal(recoveredTruncated.drafts[1].title, 'Худи Adidas');
+
+  const twoBlocksReply = `\`\`\`json
+  [{"title":"Шапка Nike","category":"accessories","sizes":["ONE SIZE"],"price":30,"photos":[1]}]
+  \`\`\`
+  Продолжаю:
+  \`\`\`json
+  [{"title":"Флис Kappa","category":"hoodies","sizes":["L"],"price":60,"photos":[2]}]
+  \`\`\``;
+  const combined = parseAiDropJsonDetailed(twoBlocksReply, 2);
+  assert.equal(combined.wasTruncated, false);
+  assert.equal(combined.drafts.length, 2);
+  assert.equal(combined.drafts[1].title, 'Флис Kappa');
 });
