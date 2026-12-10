@@ -158,7 +158,8 @@ export function injectSeoMetaIntoHtml(
   templateHtml: string,
   reqUrl: string,
   inStockProducts: Map<string, SeoCatalogProduct>,
-  baseUrl = 'https://lavkazombie.by'
+  baseUrl = 'https://lavkazombie.by',
+  heroBannerPath?: string
 ): string {
   let pathname = '/';
   let searchParams = new URLSearchParams();
@@ -170,11 +171,19 @@ export function injectSeoMetaIntoHtml(
     pathname = '/';
   }
 
+  const trimmedHeroBanner = typeof heroBannerPath === 'string' ? heroBannerPath.trim() : '';
+  const defaultOgImage =
+    trimmedHeroBanner && (trimmedHeroBanner.startsWith('https://') || trimmedHeroBanner.startsWith('http://'))
+      ? trimmedHeroBanner
+      : trimmedHeroBanner.startsWith('/')
+      ? `${baseUrl}${trimmedHeroBanner}`
+      : `${baseUrl}/assets/images/hero_banner.jpg`;
+
   let title = 'Лавка Зомби — Селективный винтаж & архив в Минске';
   let description =
     'Селективный магазин винтажной одежды и стритвира в Минске. Еженедельные дропы, примерка в шоуруме на ул. Веры Хоружей 3 и доставка по РБ и РФ.';
   let canonical = `${baseUrl}/`;
-  let ogImage = `${baseUrl}/assets/images/hero_banner.jpg`;
+  let ogImage = defaultOgImage;
   let robotsMeta = '';
   let extraJsonLd = '';
 
@@ -270,8 +279,12 @@ export function injectSeoMetaIntoHtml(
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`
   );
 
+  html = html.replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>\s*/gi, '');
+  html = html.replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>\s*/gi, '');
+
   const headInjections = [
     `<meta property="og:image" content="${escapeHtml(ogImage)}" />`,
+    `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`,
     robotsMeta,
     extraJsonLd,
   ]

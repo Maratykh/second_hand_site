@@ -357,6 +357,7 @@ async function createServer() {
     const snap = store.getSnapshot();
     return mergePublicInStockProducts(seoSeedProducts, snap.state, snap.feedItems);
   };
+  const getSeoHeroBanner = () => store.getSnapshot().state.heroSettings?.bannerImage;
 
   app.get('/robots.txt', (_req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -812,7 +813,15 @@ async function createServer() {
         return;
       }
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.send(injectSeoMetaIntoHtml(cachedIndexTemplate, req.originalUrl || req.url, getSeoInStockMap()));
+      res.send(
+        injectSeoMetaIntoHtml(
+          cachedIndexTemplate,
+          req.originalUrl || req.url,
+          getSeoInStockMap(),
+          'https://lavkazombie.by',
+          getSeoHeroBanner()
+        )
+      );
     });
   }
 

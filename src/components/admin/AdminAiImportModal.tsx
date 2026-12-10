@@ -707,7 +707,7 @@ export const AdminAiImportModal: React.FC<AdminAiImportModalProps> = ({ onClose 
                             type="text"
                             value={d.description}
                             onChange={(e) => updateDraft(d.tempId, { description: e.target.value })}
-                            placeholder="Описание вещи..."
+                            placeholder="Описание (опционально, по умолчанию пусто)..."
                             className="w-full bg-[#111114] border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-[#A3E635]"
                           />
                         </div>

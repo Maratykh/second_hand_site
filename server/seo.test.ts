@@ -51,4 +51,14 @@ test('buildSitemapXml and injectSeoMetaIntoHtml emit clean product SEO and noind
   const soldHtml = injectSeoMetaIntoHtml(SAMPLE_HTML, '/product/vk-999', products);
   assert.ok(soldHtml.includes('noindex, follow'));
   assert.ok(!soldHtml.includes('vk-999') || soldHtml.includes('canonical'));
+
+  const catalogWithCustomHero = injectSeoMetaIntoHtml(
+    SAMPLE_HTML,
+    '/catalog',
+    products,
+    'https://lavkazombie.by',
+    '/api/photos/photo_new_banner.webp'
+  );
+  assert.ok(catalogWithCustomHero.includes('https://lavkazombie.by/api/photos/photo_new_banner.webp'));
+  assert.ok(catalogWithCustomHero.includes('twitter:image'));
 });

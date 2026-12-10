@@ -10,16 +10,16 @@ export const AI_DROP_MASTER_PROMPT = `Ты — ассистент винтажн
 ВЕРНИ ТОЛЬКО компактный валидный JSON-массив строго внутри ОДНОГО цельного блока \`\`\`json ... \`\`\` от [ до ] без разрыва и без комментариев до или после (чтобы 40–80 вещей поместились в один ответ, пиши максимально кратко и без пустых полей).
 
 Формат элемента:
-{"title":"Тип + Бренд","category":"...","sizes":["L"],"price":90,"description":"Коротко цвет, деталь, нюанс если есть.","photos":[1]}
+{"title":"Тип + Бренд","category":"...","sizes":["L"],"price":90,"photos":[1]}
 
 Правила:
 1. Если на самом фото есть текстовая подпись (название, SIZE, цена BYN) — бери название, размер и цену в BYN точно с неё.
 2. title — СТРОГО 2–4 слова по формуле «Тип вещи + Бренд» (до 40 символов):
    - Верно: "Куртка The North Face", "Комбинезон Snow Kool", "Флис Kappa", "Шапка Nike", "Перчатки Vintage".
-   - Неверно: "Snow Kool горнолыжный комбинезон бордово-оранжевый", "Nike полосатая вязаная шапка" (не ставь бренд раньше типа, не пиши цвета/материал/цену в title — они идут в description). Если бренда нет — пиши "Vintage" или "NN".
+   - Неверно: "Snow Kool горнолыжный комбинезон бордово-оранжевый", "Nike полосатая вязаная шапка" (не ставь бренд раньше типа, НЕ пиши цвета, материал или цену в title). Если бренда нет — пиши "Vintage" или "NN".
 3. category — строго одно из 10 значений: "jackets" (куртки, ветровки, пуховики, жилетки, бомберы, коучи), "shirts" (рубашки, гавайки), "tshirts" (майки, поло, футболки), "hoodies" (худи, зипки, свитшоты, свитеры, флиски, лонгсливы, олимпийки, мастерки), "pants" (джинсы, брюки, карго), "shorts" (шорты), "ski" (горнолыжные куртки, штаны, комбезы), "sport_pants" (спортштаны, джоггеры), "shoes" (кроссовки, обувь — размер числом EU, напр. "42"), "accessories" (сумки, кепки, шапки, перчатки, очки, ремни).
 4. price — целое число в BYN кратное 5 (если нет на фото: аксессуар 25–55, майка/рубашка/свитшот/штаны 45–110, куртка/комбез/обувь 90–250).
-5. Остальные поля: "measurements":{"length":"","width":"","sleeve":""}, "era", "condition" добавляй ТОЛЬКО если замеры видны на фото или есть дефект ("condition":"Есть нюанс"). Если всё стандартно — НЕ пиши пустые поля, чтобы сэкономить длину ответа.`;
+5. Поля "description", "condition", "era" НЕ пиши и не придумывай. Поле "measurements":{"length":"","width":"","sleeve":""} добавляй ТОЛЬКО если замеры реально напечатаны на фото.`;
 
 export interface ParsedAiDropDraft {
   tempId: string;
@@ -367,12 +367,8 @@ export function parseAiDropJsonDetailed(
     const era = String(item.era || 'Винтаж / Y2K')
       .trim()
       .slice(0, SCHEMA_LIMITS.productEraMax);
-    const condition = String(item.condition || 'Отличное')
-      .trim()
-      .slice(0, SCHEMA_LIMITS.productConditionMax);
-    const description = String(item.description || '')
-      .trim()
-      .slice(0, SCHEMA_LIMITS.productDescMax);
+    const condition = '';
+    const description = '';
     const measurements = sanitizeMeasurements(
       item.measurements && typeof item.measurements === 'object'
         ? (item.measurements as ProductMeasurements)
@@ -408,7 +404,7 @@ export function parseAiDropJsonDetailed(
       sizes,
       price,
       era: era || 'Винтаж / Y2K',
-      condition: condition || 'Отличное',
+      condition,
       description,
       ...(measurements ? { measurements } : {}),
       photoIndices: photoIndices.slice(0, SCHEMA_LIMITS.productImagesMax),

@@ -547,7 +547,7 @@ export function createLocalStore(storageRoot: string) {
           sizes: Array.isArray(product.sizes) && product.sizes.length > 0 ? product.sizes.slice(0, 10) : ['ONE SIZE'],
           images: resolvedImages.slice(0, 8),
           era: String(product.era || 'Винтаж / Y2K').slice(0, 40),
-          condition: String(product.condition || 'Отличное селективное').slice(0, 80),
+          condition: String(product.condition || '').slice(0, 80),
           ...(product.measurements && Object.keys(product.measurements).length > 0
             ? { measurements: product.measurements }
             : {}),

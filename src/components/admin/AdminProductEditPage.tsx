@@ -42,9 +42,7 @@ export const AdminProductEditPage: React.FC<AdminProductEditPageProps> = ({
   const [subCategory, setSubCategory] = useState<string>(existingProduct?.subCategory || '');
   const [sizes, setSizes] = useState<ProductSize[]>(existingProduct?.sizes || ['L']);
   const [era, setEra] = useState(existingProduct?.era ?? 'Винтаж / Y2K');
-  const [condition, setCondition] = useState(
-    existingProduct?.condition ?? '9/10 — Отличное винтажное'
-  );
+  const [condition, setCondition] = useState(existingProduct?.condition ?? '');
   const [measureLength, setMeasureLength] = useState(existingProduct?.measurements?.length || '');
   const [measureWidth, setMeasureWidth] = useState(existingProduct?.measurements?.width || '');
   const [measureSleeve, setMeasureSleeve] = useState(existingProduct?.measurements?.sleeve || '');
@@ -547,7 +545,7 @@ export const AdminProductEditPage: React.FC<AdminProductEditPageProps> = ({
                 maxLength={SCHEMA_LIMITS.productConditionMax}
                 value={condition}
                 onChange={(e) => setCondition(e.target.value)}
-                placeholder="9/10 — Отличное селективное"
+                placeholder="Без дефектов / Отличное"
                 className="w-full px-4 py-3 bg-[#09090B] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#A3E635]"
               />
             </div>

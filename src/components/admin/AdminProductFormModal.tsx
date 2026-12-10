@@ -28,9 +28,7 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
   const [subCategory, setSubCategory] = useState<string>(initialProduct?.subCategory || '');
   const [sizes, setSizes] = useState<ProductSize[]>(initialProduct?.sizes || ['L']);
   const [era, setEra] = useState(initialProduct?.era ?? (isDraft ? '' : '90-е'));
-  const [condition, setCondition] = useState(
-    initialProduct?.condition ?? (isDraft ? '' : '9/10 — Отличное винтажное')
-  );
+  const [condition, setCondition] = useState(initialProduct?.condition ?? '');
   const [measureLength, setMeasureLength] = useState(initialProduct?.measurements?.length || '');
   const [measureWidth, setMeasureWidth] = useState(initialProduct?.measurements?.width || '');
   const [measureSleeve, setMeasureSleeve] = useState(initialProduct?.measurements?.sleeve || '');
@@ -338,7 +336,7 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
                 maxLength={SCHEMA_LIMITS.productConditionMax}
                 value={condition}
                 onChange={(e) => setCondition(e.target.value)}
-                placeholder="9/10 — Отличное винтажное"
+                placeholder="Без дефектов / Отличное"
                 className="w-full px-3.5 py-2.5 bg-[#09090B] border border-zinc-800 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#A3E635]"
               />
             </div>

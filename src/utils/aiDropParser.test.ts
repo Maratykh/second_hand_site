@@ -41,6 +41,8 @@ test('parseAiDropJson extracts markdown fenced JSON array and maps photos by 1-b
   assert.deepEqual(parsed[0].sizes, ['L']);
   assert.deepEqual(parsed[0].photoIndices, [1, 2]);
   assert.equal(parsed[0].measurements?.length, '68 см');
+  assert.equal(parsed[0].description, '');
+  assert.equal(parsed[0].condition, '');
   assert.equal(parsed[1].category, 'accessories');
   assert.deepEqual(parsed[1].sizes, ['ONE SIZE']);
   assert.deepEqual(parsed[1].photoIndices, [3]);
