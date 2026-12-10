@@ -10,7 +10,19 @@ export type ProductCategory =
   | 'ski'
   | 'sport_pants';
 
-export type ClothingSize = 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL' | 'ONE SIZE';
+export type ClothingSize =
+  | 'XS'
+  | 'XS-S'
+  | 'S'
+  | 'S-M'
+  | 'M'
+  | 'M-L'
+  | 'L'
+  | 'L-XL'
+  | 'XL'
+  | 'XL-XXL'
+  | 'XXL'
+  | 'ONE SIZE';
 export type ShoeSize = '36' | '37' | '38' | '39' | '40' | '41' | '42' | '43' | '44' | '45' | '46' | '47' | '48' | '49';
 export type ProductSize = ClothingSize | ShoeSize | string;
 
@@ -390,7 +402,20 @@ export const PRODUCT_STATUS_LABELS: Record<ProductStatus, string> = {
   published: 'Опубликован',
 };
 
-export const CLOTHING_SIZES: ProductSize[] = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'ONE SIZE'];
+export const CLOTHING_SIZES: ProductSize[] = [
+  'XS',
+  'XS-S',
+  'S',
+  'S-M',
+  'M',
+  'M-L',
+  'L',
+  'L-XL',
+  'XL',
+  'XL-XXL',
+  'XXL',
+  'ONE SIZE',
+];
 export const SHOE_SIZES: ProductSize[] = [
   '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45', '46', '47', '48', '49', '50'
 ];

@@ -67,6 +67,13 @@ test('normalize helpers and master prompt cover all valid category keys', () => 
   assert.equal(normalizeAiCategory('Джинсы и брюки'), 'pants');
   assert.equal(normalizeAiPrice('140 BYN'), 140);
   assert.deepEqual(normalizeAiSizes('M / L', 'shirts'), ['M', 'L']);
+  assert.deepEqual(normalizeAiSizes('M - L', 'jackets'), ['M-L']);
+  assert.deepEqual(normalizeAiSizes(['S-M'], 'hoodies'), ['S-M']);
+  assert.deepEqual(normalizeAiSizes(['XS - S', 'L - XL', 'XL - XXL'], 'jackets'), [
+    'XS-S',
+    'L-XL',
+    'XL-XXL',
+  ]);
   for (const key of ['jackets', 'shirts', 'tshirts', 'hoodies', 'pants', 'shoes', 'accessories']) {
     assert.ok(AI_DROP_MASTER_PROMPT.includes(key));
   }

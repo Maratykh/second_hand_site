@@ -57,6 +57,7 @@ export interface LocalCatalogState {
   soldTimestamps: Record<string, number>;
   customSortOrder?: string[];
   aiDropDescCleanedV1?: boolean;
+  intermediateSizesCleanedV1?: boolean;
   heroSettings: LocalHeroSettings;
   promoSettings: LocalPromoSettings;
   updatedAtMs: number;
@@ -247,6 +248,7 @@ export function createLocalStore(storageRoot: string) {
         ? raw.customSortOrder.filter((x) => typeof x === 'string')
         : [],
       aiDropDescCleanedV1: Boolean(raw.aiDropDescCleanedV1),
+      intermediateSizesCleanedV1: Boolean(raw.intermediateSizesCleanedV1),
       heroSettings: { ...DEFAULT_HERO, ...(raw.heroSettings || {}) },
       promoSettings: { ...DEFAULT_PROMO, ...(raw.promoSettings || {}) },
       updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : Date.now(),
@@ -550,8 +552,82 @@ export function createLocalStore(storageRoot: string) {
     atomicWriteJson(statePath, state);
   }
 
+  const INTERMEDIATE_PAIR_MAP: Record<string, string> = {
+    'XS|S': 'XS-S',
+    'S|M': 'S-M',
+    'M|L': 'M-L',
+    'L|XL': 'L-XL',
+    'XL|XXL': 'XL-XXL',
+  };
+
+  function normalizeIntermediateSizeArray(rawSizes: unknown, category: unknown): string[] | null {
+    if (!Array.isArray(rawSizes) || rawSizes.length === 0 || category === 'shoes') return null;
+    const upper = rawSizes.map((s) =>
+      String(s || '')
+        .trim()
+        .toUpperCase()
+        .replace(/\s*-\s*/g, '-')
+    );
+    if (upper.length === 2) {
+      const pairKey = `${upper[0]}|${upper[1]}`;
+      if (INTERMEDIATE_PAIR_MAP[pairKey]) {
+        return [INTERMEDIATE_PAIR_MAP[pairKey]];
+      }
+    }
+    const changed = upper.some((v, idx) => v !== String(rawSizes[idx] || ''));
+    return changed ? Array.from(new Set(upper.filter(Boolean))) : null;
+  }
+
+  function runIntermediateSizesMigrationOnce(): void {
+    if (!fs.existsSync(statePath) && !fs.existsSync(feedPath)) return;
+    const state = loadState();
+    if (state.intermediateSizesCleanedV1) return;
+
+    const nowMs = Date.now();
+    const feed = loadFeed();
+    let feedChanged = false;
+    const descRangeRe =
+      /(?:[рp]азмер|size)(?:\s*\([^)]*\))?[:\s-]*((?:xs\s*[-/]\s*s|s\s*[-/]\s*m|m\s*[-/]\s*l|l\s*[-/]\s*xl|xl\s*[-/]\s*xxl))\b/i;
+
+    for (const [id, item] of Object.entries(feed.items)) {
+      if (!item || typeof item !== 'object') continue;
+      const descMatch = typeof item.description === 'string' ? item.description.match(descRangeRe) : null;
+      if (descMatch) {
+        const rangeSize = descMatch[1].toUpperCase().replace(/\s+/g, '').replace('/', '-');
+        if (JSON.stringify(item.sizes) !== JSON.stringify([rangeSize])) {
+          item.sizes = [rangeSize];
+          feedChanged = true;
+        }
+        continue;
+      }
+      const normalized = normalizeIntermediateSizeArray(item.sizes, item.category);
+      if (normalized && JSON.stringify(item.sizes) !== JSON.stringify(normalized)) {
+        item.sizes = normalized;
+        feedChanged = true;
+      }
+    }
+
+    for (const ov of Object.values(state.productOverrides)) {
+      if (!ov || typeof ov !== 'object' || !Array.isArray(ov.sizes)) continue;
+      const normalized = normalizeIntermediateSizeArray(ov.sizes, ov.category);
+      if (normalized) {
+        ov.sizes = normalized;
+      }
+    }
+
+    if (feedChanged) {
+      feed.updatedAtMs = nowMs;
+      atomicWriteJson(feedPath, feed);
+    }
+
+    state.intermediateSizesCleanedV1 = true;
+    state.updatedAtMs = nowMs;
+    atomicWriteJson(statePath, state);
+  }
+
   const init = getOrInitAuth();
   runAiDropDescriptionsCleanupOnce();
+  runIntermediateSizesMigrationOnce();
 
   return {
     initialGeneratedPassword: init.generatedInitialPassword,

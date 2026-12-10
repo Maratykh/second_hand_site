@@ -247,3 +247,74 @@ test('runAiDropDescriptionsCleanupOnce clears AI descriptions on new items once 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('runIntermediateSizesMigrationOnce normalizes adjacent pairs and keeps multi-size ranges intact', async () => {
+  const dir = makeTempStorage();
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'catalog_state.json'),
+      JSON.stringify({ deletedIds: [], stockOverrides: {}, productOverrides: {}, soldTimestamps: {}, aiDropDescCleanedV1: true }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(dir, 'catalog_feed.json'),
+      JSON.stringify({
+        items: {
+          prod_ml: {
+            title: 'Олимпийка Kappa',
+            description: '',
+            price: 90,
+            currency: 'BYN',
+            category: 'hoodies',
+            sizes: ['M', 'L'],
+            images: ['/api/photo?id=ph_1'],
+            era: 'Винтаж / Y2K',
+            condition: '',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+          prod_spaced: {
+            title: 'Ветровка Nike',
+            description: '',
+            price: 110,
+            currency: 'BYN',
+            category: 'jackets',
+            sizes: ['S - M'],
+            images: ['/api/photo?id=ph_2'],
+            era: 'Винтаж / Y2K',
+            condition: '',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+          prod_multi: {
+            title: 'Майка Oakley',
+            description: '',
+            price: 45,
+            currency: 'BYN',
+            category: 'tshirts',
+            sizes: ['M', 'L', 'XL'],
+            images: ['/api/photo?id=ph_3'],
+            era: 'Винтаж / Y2K',
+            condition: '',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+        },
+        updatedAtMs: Date.now(),
+      }),
+      'utf8'
+    );
+
+    const store = createLocalStore(dir);
+    const snap = store.getSnapshot();
+    assert.equal(snap.state.intermediateSizesCleanedV1, true);
+    assert.deepEqual(snap.feedItems['prod_ml'].sizes, ['M-L']);
+    assert.deepEqual(snap.feedItems['prod_spaced'].sizes, ['S-M']);
+    assert.deepEqual(snap.feedItems['prod_multi'].sizes, ['M', 'L', 'XL']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

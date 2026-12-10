@@ -13,7 +13,7 @@ export const AI_DROP_MASTER_PROMPT = `Ты — ассистент винтажн
 {"title":"Тип + Бренд","category":"...","sizes":["L"],"price":90,"photos":[1]}
 
 Правила:
-1. Если на самом фото есть текстовая подпись (название, SIZE, цена BYN) — бери название, размер и цену в BYN точно с неё.
+1. Если на самом фото есть текстовая подпись (название, SIZE, цена BYN) — бери название, размер и цену в BYN точно с неё. Если указан промежуточный размер (XS-S, S-M, M-L, L-XL, XL-XXL) — пиши его точно через дефис в одну строку, например ["M-L"], НЕ округляй до L и НЕ разделяй на ["M","L"].
 2. title — СТРОГО 2–4 слова по формуле «Тип вещи + Бренд» (до 40 символов):
    - Верно: "Куртка The North Face", "Комбинезон Snow Kool", "Флис Kappa", "Шапка Nike", "Перчатки Vintage".
    - Неверно: "Snow Kool горнолыжный комбинезон бордово-оранжевый", "Nike полосатая вязаная шапка" (не ставь бренд раньше типа, НЕ пиши цвета, материал или цену в title). Если бренда нет — пиши "Vintage" или "NN".
@@ -162,7 +162,11 @@ export function normalizeAiSizes(rawSizes: unknown, category: ProductCategory): 
 
   const normalized = tokens
     .map((s) => {
-      const upper = s.toUpperCase().replace(/\s+/g, ' ').trim();
+      const upper = s
+        .toUpperCase()
+        .replace(/\s*-\s*/g, '-')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (upper === 'ONESIZE' || upper === 'OS' || upper === 'ЕДИНЫЙ') return 'ONE SIZE';
       if (category === 'shoes') {
         const num = upper.match(/\d{2}/);
