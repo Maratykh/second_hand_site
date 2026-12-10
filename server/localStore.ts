@@ -56,6 +56,7 @@ export interface LocalCatalogState {
   productOverrides: Record<string, Partial<LocalProduct>>;
   soldTimestamps: Record<string, number>;
   customSortOrder?: string[];
+  aiDropDescCleanedV1?: boolean;
   heroSettings: LocalHeroSettings;
   promoSettings: LocalPromoSettings;
   updatedAtMs: number;
@@ -245,6 +246,7 @@ export function createLocalStore(storageRoot: string) {
       customSortOrder: Array.isArray(raw.customSortOrder)
         ? raw.customSortOrder.filter((x) => typeof x === 'string')
         : [],
+      aiDropDescCleanedV1: Boolean(raw.aiDropDescCleanedV1),
       heroSettings: { ...DEFAULT_HERO, ...(raw.heroSettings || {}) },
       promoSettings: { ...DEFAULT_PROMO, ...(raw.promoSettings || {}) },
       updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : Date.now(),
@@ -502,7 +504,54 @@ export function createLocalStore(storageRoot: string) {
     }
   };
 
+  const isAiDefaultCondition = (raw: unknown): boolean =>
+    /^(?:8\/10|9\/10|10\/10|9\s+из\s+10|Отличное(?:\s+селективное|\s+винтажное)?|Есть\s+нюанс)/i.test(
+      String(raw || '').trim()
+    );
+
+  function runAiDropDescriptionsCleanupOnce(): void {
+    if (!fs.existsSync(statePath) && !fs.existsSync(feedPath)) return;
+    const state = loadState();
+    if (state.aiDropDescCleanedV1) return;
+
+    const nowMs = Date.now();
+    const feed = loadFeed();
+    let feedChanged = false;
+
+    for (const [id, item] of Object.entries(feed.items)) {
+      if (id.startsWith('vk-') || !item || typeof item !== 'object') continue;
+      if (typeof item.description === 'string' && item.description.trim() !== '') {
+        item.description = '';
+        feedChanged = true;
+      }
+      if (isAiDefaultCondition(item.condition)) {
+        item.condition = '';
+        feedChanged = true;
+      }
+    }
+
+    for (const [id, ov] of Object.entries(state.productOverrides)) {
+      if (id.startsWith('vk-') || !ov || typeof ov !== 'object') continue;
+      if (typeof ov.description === 'string' && ov.description.trim() !== '') {
+        ov.description = '';
+      }
+      if (isAiDefaultCondition(ov.condition)) {
+        ov.condition = '';
+      }
+    }
+
+    if (feedChanged) {
+      feed.updatedAtMs = nowMs;
+      atomicWriteJson(feedPath, feed);
+    }
+
+    state.aiDropDescCleanedV1 = true;
+    state.updatedAtMs = nowMs;
+    atomicWriteJson(statePath, state);
+  }
+
   const init = getOrInitAuth();
+  runAiDropDescriptionsCleanupOnce();
 
   return {
     initialGeneratedPassword: init.generatedInitialPassword,

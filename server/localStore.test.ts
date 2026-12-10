@@ -170,3 +170,80 @@ test('setCatalogOrder and updateHeroSettings persist gallery photos and custom o
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('runAiDropDescriptionsCleanupOnce clears AI descriptions on new items once while keeping future manual descriptions', async () => {
+  const dir = makeTempStorage();
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'catalog_state.json'),
+      JSON.stringify({ deletedIds: [], stockOverrides: {}, productOverrides: {}, soldTimestamps: {} }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(dir, 'catalog_feed.json'),
+      JSON.stringify({
+        items: {
+          prod_ai_1: {
+            title: 'Олимпийка Kappa',
+            description: 'Белая олимпийка с черными лампасами.',
+            price: 90,
+            currency: 'BYN',
+            category: 'hoodies',
+            sizes: ['M-L'],
+            images: ['/api/photo?id=ph_1'],
+            era: 'Винтаж / Y2K',
+            condition: '9/10 — Отличное винтажное',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+          'vk-99': {
+            title: 'Футболка Vintage',
+            description: 'Оригинальное описание ВК',
+            price: 45,
+            currency: 'BYN',
+            category: 'tshirts',
+            sizes: ['L'],
+            images: ['/assets/products/vk-99.webp'],
+            era: '90-е',
+            condition: 'Отличное',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+        },
+        updatedAtMs: Date.now(),
+      }),
+      'utf8'
+    );
+
+    const store = createLocalStore(dir);
+    const snap = store.getSnapshot();
+    assert.equal(snap.state.aiDropDescCleanedV1, true);
+    assert.equal(snap.feedItems['prod_ai_1'].description, '');
+    assert.equal(snap.feedItems['prod_ai_1'].condition, '');
+    assert.equal(snap.feedItems['vk-99'].description, 'Оригинальное описание ВК');
+
+    // Manual description added AFTER one-time migration must be preserved
+    const savedManual = await store.saveProduct({
+      productId: 'prod_manual_2',
+      product: {
+        title: 'Куртка Manual',
+        description: 'Ручная заметка от админа',
+        price: 150,
+        currency: 'BYN',
+        category: 'jackets',
+        sizes: ['L'],
+        images: [SAMPLE_WEBP_DATA_URL],
+        era: 'Винтаж / Y2K',
+        condition: '',
+        status: 'published',
+        inStock: true,
+        featured: false,
+      },
+    });
+    assert.equal(savedManual.product.description, 'Ручная заметка от админа');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
