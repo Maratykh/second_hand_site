@@ -413,7 +413,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void refreshCatalogFromServer();
 
     let cancelled = false;
-    fetch('/data/seedProducts.json')
+    fetch('/data/seedProducts.json', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : []))
       .then((data: Product[]) => {
         if (!cancelled) {

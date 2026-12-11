@@ -31,8 +31,7 @@ export const SEED_PRODUCTS: Product[] = [
     "currency": "BYN",
     "category": "jackets",
     "sizes": [
-      "L",
-      "XL"
+      "L-XL"
     ],
     "images": [
       "/assets/products/tg-2.webp"
@@ -89,8 +88,7 @@ export const SEED_PRODUCTS: Product[] = [
     "currency": "BYN",
     "category": "jackets",
     "sizes": [
-      "M",
-      "L"
+      "M-L"
     ],
     "images": [
       "/assets/products/tg-5.webp"
@@ -109,8 +107,7 @@ export const SEED_PRODUCTS: Product[] = [
     "currency": "BYN",
     "category": "jackets",
     "sizes": [
-      "L",
-      "XL"
+      "L-XL"
     ],
     "images": [
       "/assets/products/tg-6.webp"
@@ -148,8 +145,7 @@ export const SEED_PRODUCTS: Product[] = [
     "currency": "BYN",
     "category": "jackets",
     "sizes": [
-      "M",
-      "L"
+      "M-L"
     ],
     "images": [
       "/assets/products/tg-8.webp"
