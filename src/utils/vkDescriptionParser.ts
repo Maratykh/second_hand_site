@@ -51,8 +51,8 @@ export function parseVkItemDescription(
       price = parseInt(priceMatch[1], 10);
     }
 
-    // Size (prioritize intermediate ranges like S-M, M-L, L-XL before single sizes)
-    const sizeMatch = line.match(/(?:[рp]азмер|size)(?:\s*\([^)]*\))?[:\s-]*([^\n]+)/i);
+    // Size (prioritize intermediate ranges and longer tokens like XXS/XS/XXL before single S/M/L)
+    const sizeMatch = line.match(/(?:[рp]азмер[ыа]?|size)(?:\s*\([^)]*\))?[:\s-]*([^\n]+)/i);
     if (sizeMatch) {
       const raw = sizeMatch[1].trim().toUpperCase().replace(/\s+/g, ' ');
       const compactRange = raw.replace(/\s*([-/])\s*/g, '$1');
@@ -68,17 +68,17 @@ export function parseVkItemDescription(
         size = 'L-XL';
       } else if (/(?:^|\b)XL[-/]XXL\b/.test(compactRange)) {
         size = 'XL-XXL';
-      } else if (raw.includes('XXL')) {
+      } else if (/\bXXL\b/.test(raw) || raw.includes('XXL')) {
         size = 'XXL';
-      } else if (raw.includes('XL')) {
-        size = 'XL';
-      } else if (raw.includes('XS')) {
+      } else if (/\bXXS\b/.test(raw) || /\bXS\b/.test(raw)) {
         size = 'XS';
-      } else if (/\bL\b/.test(raw) || raw.includes('L')) {
+      } else if (/\bXL\b/.test(raw)) {
+        size = 'XL';
+      } else if (/\bL\b/.test(raw)) {
         size = 'L';
-      } else if (/\bM\b/.test(raw) || raw.includes('M') || raw === 'М') {
+      } else if (/\bM\b/.test(raw) || raw === 'М' || /^М\b/.test(raw)) {
         size = 'M';
-      } else if (/\bS\b/.test(raw) || raw.includes('S')) {
+      } else if (/\bS\b/.test(raw)) {
         size = 'S';
       }
     }
