@@ -38,8 +38,9 @@ test('mergeCatalogReturnScroll preserves category, subcategory, sizes, search, a
       hash: '/catalog',
       scrollY: 1240,
       visibleLimit: 96,
-      category: 'tshirts',
-      subCategory: 'tees',
+      category: 'all',
+      categories: ['jackets', 'sport_pants'],
+      subCategory: 'all',
       sizeMode: 'clothing',
       selectedSizes: ['L', 'XL'],
       minPrice: '40',
@@ -56,8 +57,9 @@ test('mergeCatalogReturnScroll preserves category, subcategory, sizes, search, a
 
   const restored = readCatalogReturnSnapshot('/catalog', storage);
   assert.ok(restored);
-  assert.equal(restored.category, 'tshirts');
-  assert.equal(restored.subCategory, 'tees');
+  assert.equal(restored.category, 'all');
+  assert.deepEqual(restored.categories, ['jackets', 'sport_pants']);
+  assert.equal(restored.subCategory, 'all');
   assert.deepEqual(restored.selectedSizes, ['L', 'XL']);
   assert.equal(restored.minPrice, '40');
   assert.equal(restored.maxPrice, '120');

@@ -7,6 +7,7 @@ export interface CatalogReturnSnapshot {
   scrollY?: number;
   visibleLimit?: number;
   category?: ProductCategory | 'all';
+  categories?: ProductCategory[];
   subCategory?: string;
   sizeMode?: 'clothing' | 'shoes';
   selectedSizes?: ProductSize[];

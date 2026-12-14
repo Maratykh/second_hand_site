@@ -12,6 +12,7 @@ import { SCHEMA_LIMITS } from '../types/store';
 
 export interface CatalogFilters {
   category: ProductCategory | 'all';
+  categories?: ProductCategory[];
   size: ProductSize | 'all';
   search: string;
   sort: 'newest' | 'price-asc' | 'price-desc';
@@ -25,7 +26,11 @@ export function filterAndSortProducts(products: Product[], filters: CatalogFilte
     // Public storefront catalog strictly hides draft products
     if (product.status === 'draft') return false;
     if (filters.onlyInStock && !product.inStock) return false;
-    if (filters.category !== 'all' && product.category !== filters.category) return false;
+    if (filters.categories && filters.categories.length > 0) {
+      if (!filters.categories.includes(product.category)) return false;
+    } else if (filters.category !== 'all' && product.category !== filters.category) {
+      return false;
+    }
     if (filters.size !== 'all' && !product.sizes.includes(filters.size)) return false;
     if (query.length > 0) {
       const haystack = `${product.title} ${product.description} ${product.era}`.toLowerCase();

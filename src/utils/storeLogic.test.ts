@@ -68,6 +68,21 @@ test('filterAndSortProducts filters by category, size, hides drafts, and sorts b
   const prices = SEED_PRODUCTS.map((p) => p.price);
   assert.equal(sortedAsc[0].price, Math.min(...prices));
   assert.equal(sortedAsc[sortedAsc.length - 1].price, Math.max(...prices));
+
+  const multiCatM = filterAndSortProducts(SEED_PRODUCTS, {
+    category: 'all',
+    categories: ['jackets', 'hoodies'],
+    size: 'M',
+    search: '',
+    sort: 'newest',
+    onlyInStock: true,
+  });
+  assert.ok(multiCatM.length >= 1);
+  assert.ok(
+    multiCatM.every(
+      (p) => (p.category === 'jackets' || p.category === 'hoodies') && p.sizes.includes('M')
+    )
+  );
 });
 
 test('toggleIdInList adds and removes IDs cleanly for fittings and wishlist', () => {

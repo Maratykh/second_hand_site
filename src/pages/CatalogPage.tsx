@@ -41,17 +41,26 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     return readCatalogReturnSnapshot(curHash);
   });
 
-  const savedCategory: ProductCategory | 'all' | undefined =
-    savedCatalogSnapshot?.category === 'all' ||
-    PRODUCT_CATEGORIES.some((c) => c.key === savedCatalogSnapshot?.category)
-      ? savedCatalogSnapshot?.category
-      : undefined;
+  const savedCategories: ProductCategory[] | undefined = Array.isArray(savedCatalogSnapshot?.categories)
+    ? savedCatalogSnapshot.categories.filter((c): c is ProductCategory =>
+        PRODUCT_CATEGORIES.some((pc) => pc.key === c)
+      )
+    : savedCatalogSnapshot?.category &&
+      PRODUCT_CATEGORIES.some((c) => c.key === savedCatalogSnapshot.category)
+    ? [savedCatalogSnapshot.category as ProductCategory]
+    : undefined;
 
-  const [category, setCategory] = useState<ProductCategory | 'all'>(savedCategory ?? validInitialCat);
-  const [subCategory, setSubCategory] = useState<string>(savedCatalogSnapshot?.subCategory || 'all');
-  const [sizeMode, setSizeMode] = useState<'clothing' | 'shoes'>(
-    savedCatalogSnapshot?.sizeMode || ((savedCategory ?? validInitialCat) === 'shoes' ? 'shoes' : 'clothing')
+  const [selectedCategories, setSelectedCategories] = useState<ProductCategory[]>(
+    savedCategories ?? (validInitialCat !== 'all' ? [validInitialCat] : [])
   );
+  const singleCategory: ProductCategory | null =
+    selectedCategories.length === 1 ? selectedCategories[0] : null;
+  const [subCategory, setSubCategory] = useState<string>(savedCatalogSnapshot?.subCategory || 'all');
+  const [sizeMode, setSizeMode] = useState<'clothing' | 'shoes'>(() => {
+    if (savedCatalogSnapshot?.sizeMode) return savedCatalogSnapshot.sizeMode;
+    const initCats = savedCategories ?? (validInitialCat !== 'all' ? [validInitialCat] : []);
+    return initCats.length === 1 && initCats[0] === 'shoes' ? 'shoes' : 'clothing';
+  });
   const [selectedSizes, setSelectedSizes] = useState<ProductSize[]>(
     Array.isArray(savedCatalogSnapshot?.selectedSizes) ? savedCatalogSnapshot.selectedSizes : []
   );
@@ -121,7 +130,8 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       hash: normalizeCatalogHash(),
       scrollY: window.scrollY,
       visibleLimit,
-      category,
+      category: singleCategory ?? 'all',
+      categories: selectedCategories,
       subCategory,
       sizeMode,
       selectedSizes,
@@ -177,13 +187,23 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   }, [currency]);
 
   const handleSelectCategory = (newCat: ProductCategory | 'all') => {
-    setCategory(newCat);
     setSubCategory('all');
-    if (newCat === 'shoes') {
-      setSizeMode('shoes');
-    } else if (newCat !== 'all') {
+    if (newCat === 'all') {
+      setSelectedCategories([]);
       setSizeMode('clothing');
+      return;
     }
+
+    setSelectedCategories((prev) => {
+      const exists = prev.includes(newCat);
+      const next = exists ? prev.filter((c) => c !== newCat) : [...prev, newCat];
+      if (next.length === 1 && next[0] === 'shoes') {
+        setSizeMode('shoes');
+      } else if (!next.includes('shoes')) {
+        setSizeMode('clothing');
+      }
+      return next;
+    });
   };
 
   const handleToggleSize = (sz: ProductSize) => {
@@ -202,12 +222,12 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     }
   };
 
-  // Sub-tabs calculation for active category (only computed when a category is selected)
+  // Sub-tabs calculation for active single category
   const activeCategorySubTabs = useMemo(() => {
-    if (category === 'all') return [];
-    const subDefs = CATEGORY_SUBCATEGORIES[category] || [];
+    if (!singleCategory) return [];
+    const subDefs = CATEGORY_SUBCATEGORIES[singleCategory] || [];
     const catProducts = products.filter((p) => {
-      if (p.category !== category) return false;
+      if (p.category !== singleCategory) return false;
       if (effectiveStockFilter === 'inStock') return p.inStock;
       if (effectiveStockFilter === 'sold') return !p.inStock;
       return true;
@@ -226,19 +246,19 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       { key: 'all', label: 'Все', count: catProducts.length },
       ...list,
     ];
-  }, [category, products, effectiveStockFilter]);
+  }, [singleCategory, products, effectiveStockFilter]);
 
   const filteredProducts = useMemo(() => {
     let result = products.slice();
 
-    // Category
-    if (category !== 'all') {
-      result = result.filter((p) => p.category === category);
+    // Categories (supports multi-select)
+    if (selectedCategories.length > 0) {
+      result = result.filter((p) => selectedCategories.includes(p.category));
     }
 
-    // Sub-category (подвкладка)
-    if (category !== 'all' && subCategory !== 'all') {
-      const subDefs = CATEGORY_SUBCATEGORIES[category];
+    // Sub-category (подвкладка, active when a single category is chosen)
+    if (singleCategory && subCategory !== 'all') {
+      const subDefs = CATEGORY_SUBCATEGORIES[singleCategory];
       const selectedDef = subDefs?.find((s) => s.key === subCategory);
       if (selectedDef) {
         result = result.filter((p) => matchesProductSubCategory(p, selectedDef));
@@ -289,7 +309,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     }
 
     return result;
-  }, [products, category, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, search, sort, currency]);
+  }, [products, selectedCategories, singleCategory, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, search, sort, currency]);
 
   // Reset pagination limit only when filters change after initial mount
   React.useEffect(() => {
@@ -298,7 +318,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       return;
     }
     setVisibleLimit(48);
-  }, [category, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, search, sort]);
+  }, [selectedCategories, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, search, sort]);
 
   const inStockCount = useMemo(() => products.filter((p) => p.inStock).length, [products]);
   const soldCount = useMemo(() => products.filter((p) => !p.inStock).length, [products]);
@@ -338,7 +358,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const priceTier2Label = currency === 'RUB' ? '3 000' : '100';
 
   const resetFilters = () => {
-    setCategory('all');
+    setSelectedCategories([]);
     setSubCategory('all');
     setSelectedSizes([]);
     setMinPrice('');
@@ -349,7 +369,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   };
 
   const hasActiveFilters =
-    category !== 'all' ||
+    selectedCategories.length > 0 ||
     subCategory !== 'all' ||
     selectedSizes.length > 0 ||
     minPrice.trim() !== '' ||
@@ -426,29 +446,34 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           >
             <button
               type="button"
+              aria-pressed={selectedCategories.length === 0}
               onClick={() => handleSelectCategory('all')}
               className={`px-3 sm:px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                category === 'all'
+                selectedCategories.length === 0
                   ? 'bg-[#A3E635] text-[#09090B] font-semibold'
                   : 'bg-[#18181B] text-zinc-300 hover:text-white border border-zinc-800'
               }`}
             >
               Все категории
             </button>
-            {PRODUCT_CATEGORIES.map((cat) => (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => handleSelectCategory(cat.key)}
-                className={`px-3 sm:px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  category === cat.key
-                    ? 'bg-[#A3E635] text-[#09090B] font-semibold'
-                    : 'bg-[#18181B] text-zinc-300 hover:text-white border border-zinc-800'
-                }`}
-              >
-                {CATEGORY_LABELS[cat.key]}
-              </button>
-            ))}
+            {PRODUCT_CATEGORIES.map((cat) => {
+              const isSelected = selectedCategories.includes(cat.key);
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectCategory(cat.key)}
+                  className={`px-3 sm:px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#A3E635] text-[#09090B] font-semibold'
+                      : 'bg-[#18181B] text-zinc-300 hover:text-white border border-zinc-800'
+                  }`}
+                >
+                  {CATEGORY_LABELS[cat.key]}
+                </button>
+              );
+            })}
           </div>
 
           {/* Admin-only Stock Filter Pills on Desktop */}
@@ -611,7 +636,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           {/* Row 1: Multi-select Sizes & Sort */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Размеры">
-              {category === 'all' && (
+              {(selectedCategories.length === 0 || (selectedCategories.length > 1 && selectedCategories.includes('shoes'))) && (
                 <div className="inline-flex rounded border border-zinc-800 p-0.5 bg-[#09090B] mr-2">
                   <button
                     type="button"
@@ -635,7 +660,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               )}
 
               <span className="text-xs font-medium text-zinc-400 mr-1 flex items-center gap-1.5">
-                <span>{category === 'shoes' || sizeMode === 'shoes' ? 'Размеры обуви (EU):' : 'Размеры:'}</span>
+                <span>{(singleCategory === 'shoes') || sizeMode === 'shoes' ? 'Размеры обуви (EU):' : 'Размеры:'}</span>
                 {selectedSizes.length > 0 && (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#A3E635] text-[#09090B] font-bold rounded">
                     {selectedSizes.length}
@@ -653,7 +678,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               >
                 Все
               </button>
-              {(category === 'shoes' || sizeMode === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES).map((sz) => {
+              {((singleCategory === 'shoes') || sizeMode === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES).map((sz) => {
                 const isSelected = selectedSizes.includes(sz);
                 return (
                   <button
@@ -838,9 +863,9 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium uppercase tracking-wider text-zinc-300">
-                    {category === 'shoes' || sizeMode === 'shoes' ? 'Размеры обуви (EU)' : 'Размеры'}
+                    {(singleCategory === 'shoes') || sizeMode === 'shoes' ? 'Размеры обуви (EU)' : 'Размеры'}
                   </span>
-                  {category === 'all' && (
+                  {(selectedCategories.length === 0 || (selectedCategories.length > 1 && selectedCategories.includes('shoes'))) && (
                     <div className="inline-flex border border-zinc-800 p-0.5 bg-[#09090B]">
                       <button
                         type="button"
@@ -876,7 +901,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                   >
                     Все
                   </button>
-                  {(category === 'shoes' || sizeMode === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES).map((sz) => {
+                  {((singleCategory === 'shoes') || sizeMode === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES).map((sz) => {
                     const isSelected = selectedSizes.includes(sz);
                     return (
                       <button
