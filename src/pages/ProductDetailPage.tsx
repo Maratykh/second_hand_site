@@ -49,6 +49,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     deleteProduct,
     currency,
     getSoldProductMeta,
+    trackAnalyticsEvent,
   } = useStore();
   const product = products.find((p) => p.id === productId);
   const soldMeta = !product ? getSoldProductMeta(productId) : null;
@@ -486,6 +487,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 href={orderTelegramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackAnalyticsEvent('order_click', [product.id])}
                 className="neon-btn w-full py-4 px-6 text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2.5 bg-[#A3E635] text-[#09090B] hover:bg-lime-300 transition-colors cursor-pointer shadow-md"
               >
                 <MessageCircle className="w-5 h-5 fill-current" aria-hidden="true" />
@@ -722,6 +724,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             href={orderTelegramUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => trackAnalyticsEvent('order_click', [product.id])}
             className="flex-1 min-h-[42px] px-3 bg-[#A3E635] text-[#09090B] text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5"
           >
             <MessageCircle className="w-4 h-4 fill-current shrink-0" />

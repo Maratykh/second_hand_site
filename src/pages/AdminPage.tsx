@@ -91,6 +91,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
   const [showProductModal, setShowProductModal] = useState(false);
   const [showAiImportModal, setShowAiImportModal] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [analyticsChartDays, setAnalyticsChartDays] = useState<7 | 30>(7);
+  const [sectionMode, setSectionMode] = useState<'entry' | 'all'>('entry');
+  const [topPeriod, setTopPeriod] = useState<'all' | '7d' | 'today'>('all');
+  const [topStockFilter, setTopStockFilter] = useState<'all' | 'in_stock'>('all');
 
   // Hero settings form states
   const [heroBadgeInput, setHeroBadgeInput] = useState(heroSettings?.badge || '');
@@ -220,30 +224,96 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
     []
   );
 
-  const topViewedProducts = useMemo(() => {
-    const viewMap = analyticsStats?.productViews || {};
-    const productById = new Map(adminProducts.map((p) => [p.id, p]));
-    return Object.entries(viewMap)
-      .map(([id, views]) => ({ product: productById.get(id), id, views }))
-      .filter((row): row is { product: Product; id: string; views: number } => Boolean(row.product) && row.views > 0)
-      .sort((a, b) => b.views - a.views)
-      .slice(0, 10);
-  }, [analyticsStats, adminProducts]);
+  const formatDayLabel = (isoKey: string): string => {
+    const parts = isoKey.split('-');
+    return parts.length === 3 ? `${parts[2]}.${parts[1]}` : isoKey;
+  };
 
   const recentDailyTraffic = useMemo(() => {
     const days: Array<{ key: string; label: string; siteViews: number; productViews: number }> = [];
-    for (let i = 6; i >= 0; i--) {
+    for (let i = analyticsChartDays - 1; i >= 0; i--) {
       const ms = Date.now() + 3 * 60 * 60 * 1000 - i * 24 * 60 * 60 * 1000;
       const key = new Date(ms).toISOString().slice(0, 10);
       days.push({
         key,
-        label: key.slice(5).replace('-', '.'),
+        label: formatDayLabel(key),
         siteViews: analyticsStats?.dailySiteViews?.[key] || 0,
         productViews: analyticsStats?.dailyProductViews?.[key] || 0,
       });
     }
     return days;
-  }, [analyticsStats]);
+  }, [analyticsStats, analyticsChartDays]);
+
+  const topViewedProducts = useMemo(() => {
+    let viewMap: Record<string, number> = {};
+    if (topPeriod === 'all') {
+      viewMap = analyticsStats?.productViews || {};
+    } else if (topPeriod === 'today') {
+      viewMap = analyticsStats?.dailyProductViewMap?.[todayMinskKey] || {};
+    } else {
+      const dailyMap = analyticsStats?.dailyProductViewMap || {};
+      for (let i = 0; i < 7; i++) {
+        const ms = Date.now() + 3 * 60 * 60 * 1000 - i * 24 * 60 * 60 * 1000;
+        const key = new Date(ms).toISOString().slice(0, 10);
+        const dayRows = dailyMap[key];
+        if (!dayRows || typeof dayRows !== 'object') continue;
+        for (const [id, count] of Object.entries(dayRows)) {
+          if (typeof count === 'number' && count > 0) {
+            viewMap[id] = (viewMap[id] || 0) + count;
+          }
+        }
+      }
+    }
+
+    const cartMap = analyticsStats?.productCartAdds || {};
+    const orderMap = analyticsStats?.productOrderClicks || {};
+    const productById = new Map(adminProducts.map((p) => [p.id, p]));
+    return Object.entries(viewMap)
+      .map(([id, views]) => ({
+        product: productById.get(id),
+        id,
+        views,
+        cartAdds: cartMap[id] || 0,
+        orderClicks: orderMap[id] || 0,
+      }))
+      .filter((row): row is { product: Product; id: string; views: number; cartAdds: number; orderClicks: number } => {
+        if (!row.product || row.views <= 0) return false;
+        if (topStockFilter === 'in_stock' && !row.product.inStock) return false;
+        return true;
+      })
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 10);
+  }, [analyticsStats, adminProducts, topPeriod, topStockFilter, todayMinskKey]);
+
+  const sectionBreakdown = useMemo(() => {
+    const pv = analyticsStats?.pageViews || {};
+    const sv = analyticsStats?.sectionViews || {};
+    const legacyFittings = pv.fittings || 0;
+    const entryRows = [
+      { key: 'home', label: 'Главная', count: pv.home || 0, note: '' },
+      { key: 'catalog', label: 'Каталог', count: pv.catalog || 0, note: '' },
+      { key: 'product', label: 'Карточки', count: pv.product || 0, note: '' },
+      {
+        key: 'cart',
+        label: 'Корзина',
+        count: (pv.cart || 0) + legacyFittings,
+        note: legacyFittings > 0 ? `архив прим.: ${legacyFittings}` : '',
+      },
+      { key: 'find-us', label: 'Как нас найти?', count: pv['find-us'] || 0, note: '' },
+      { key: 'about', label: 'О проекте', count: pv.about || 0, note: '' },
+    ];
+    const allRows = [
+      { key: 'home', label: 'Главная', count: sv.home || 0, note: '' },
+      { key: 'catalog', label: 'Каталог', count: sv.catalog || 0, note: '' },
+      { key: 'product', label: 'Карточки', count: sv.product || 0, note: '' },
+      { key: 'cart', label: 'Корзина', count: (sv.cart || 0) + (sv.fittings || 0), note: '' },
+      { key: 'find-us', label: 'Как нас найти?', count: sv['find-us'] || 0, note: '' },
+      { key: 'about', label: 'О проекте', count: sv.about || 0, note: '' },
+    ];
+    const activeRows = sectionMode === 'entry' ? entryRows : allRows;
+    const sum = activeRows.reduce((acc, r) => acc + r.count, 0);
+    return { rows: activeRows, sum };
+  }, [analyticsStats, sectionMode]);
 
   // Filtering + Searching for inventory tab
   const filteredProducts = useMemo(() => {
@@ -976,113 +1046,332 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
               </button>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
-                <p className="text-[11px] uppercase text-zinc-400">Открытий сайта (всего)</p>
-                <p className="font-mono text-2xl font-bold text-white mt-1">
-                  {analyticsStats?.totalSiteViews ?? 0}
-                </p>
-                <p className="text-[11px] text-[#A3E635] mt-1 font-mono">
-                  Сегодня: {analyticsStats?.dailySiteViews?.[todayMinskKey] ?? 0}
-                </p>
-              </div>
-              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
-                <p className="text-[11px] uppercase text-zinc-400">Просмотров вещей</p>
-                <p className="font-mono text-2xl font-bold text-[#A3E635] mt-1">
-                  {analyticsStats?.totalProductViews ?? 0}
-                </p>
-                <p className="text-[11px] text-zinc-400 mt-1 font-mono">
-                  Сегодня: {analyticsStats?.dailyProductViews?.[todayMinskKey] ?? 0}
-                </p>
-              </div>
-              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
-                <p className="text-[11px] uppercase text-zinc-400">Переходов в каталог</p>
-                <p className="font-mono text-2xl font-bold text-sky-400 mt-1">
-                  {analyticsStats?.pageViews?.catalog ?? 0}
-                </p>
-                <p className="text-[11px] text-zinc-500 mt-1 font-mono">
-                  Главная: {analyticsStats?.pageViews?.home ?? 0}
-                </p>
-              </div>
-              <div className="bg-[#09090B] border border-zinc-800/80 p-4">
-                <p className="text-[11px] uppercase text-zinc-400">Примерки и о шоуруме</p>
-                <p className="font-mono text-2xl font-bold text-zinc-200 mt-1">
-                  {(analyticsStats?.pageViews?.fittings ?? 0) + (analyticsStats?.pageViews?.about ?? 0)}
-                </p>
-                <p className="text-[11px] text-zinc-500 mt-1 font-mono">
-                  Примерки: {analyticsStats?.pageViews?.fittings ?? 0}
-                </p>
-              </div>
-            </div>
+            {(() => {
+              const totalSiteViews = analyticsStats?.totalSiteViews ?? 0;
+              const totalProductViews = analyticsStats?.totalProductViews ?? 0;
+              const todaySiteViews = analyticsStats?.dailySiteViews?.[todayMinskKey] ?? 0;
+              const todayProductViews = analyticsStats?.dailyProductViews?.[todayMinskKey] ?? 0;
+              const totalCartAdds = analyticsStats?.totalCartAdds ?? 0;
+              const todayCartAdds = analyticsStats?.dailyCartAdds?.[todayMinskKey] ?? 0;
+              const totalOrderClicks = analyticsStats?.totalOrderClicks ?? 0;
+              const todayOrderClicks = analyticsStats?.dailyOrderClicks?.[todayMinskKey] ?? 0;
+              const overallDepth =
+                totalSiteViews > 0 ? (totalProductViews / totalSiteViews).toFixed(1) : '0.0';
+              const maxSite = Math.max(1, ...recentDailyTraffic.map((x) => x.siteViews));
+              const maxProduct = Math.max(1, ...recentDailyTraffic.map((x) => x.productViews));
+              const periodSiteSum = recentDailyTraffic.reduce((s, d) => s + d.siteViews, 0);
+              const periodProductSum = recentDailyTraffic.reduce((s, d) => s + d.productViews, 0);
+              const periodDepth =
+                periodSiteSum > 0 ? (periodProductSum / periodSiteSum).toFixed(1) : '0.0';
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
-              <div className="lg:col-span-5 space-y-2.5">
-                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                  Активность по дням (7 дней)
-                </p>
-                <div className="space-y-2 bg-[#09090B] border border-zinc-800/80 p-4">
-                  {recentDailyTraffic.map((d) => {
-                    const maxSite = Math.max(1, ...recentDailyTraffic.map((x) => x.siteViews));
-                    const widthPct = Math.round((d.siteViews / maxSite) * 100);
-                    return (
-                      <div key={d.key} className="grid grid-cols-[44px_1fr_auto] items-center gap-3 text-xs font-mono">
-                        <span className="text-zinc-400">{d.label}</span>
-                        <div className="h-2 bg-zinc-900 overflow-hidden">
-                          <div
-                            className="h-full bg-[#A3E635]"
-                            style={{ width: `${d.siteViews > 0 ? Math.max(4, widthPct) : 0}%` }}
-                          />
-                        </div>
-                        <span className="text-zinc-300 tabular-nums">
-                          {d.siteViews} / {d.productViews} вещ.
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              return (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                      <p className="text-[11px] uppercase text-zinc-400">Открытий сайта (всего)</p>
+                      <p className="font-mono text-2xl font-bold text-white mt-1">
+                        {totalSiteViews}
+                      </p>
+                      <p className="text-[11px] text-[#A3E635] mt-1 font-mono">
+                        Сегодня: {todaySiteViews}
+                      </p>
+                    </div>
+                    <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                      <p className="text-[11px] uppercase text-zinc-400">Просмотров вещей</p>
+                      <p className="font-mono text-2xl font-bold text-sky-400 mt-1">
+                        {totalProductViews}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 mt-1 font-mono">
+                        Сегодня: {todayProductViews} · {overallDepth} / визит
+                      </p>
+                    </div>
+                    <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                      <p className="text-[11px] uppercase text-zinc-400">В корзину</p>
+                      <p className="font-mono text-2xl font-bold text-amber-400 mt-1">
+                        {totalCartAdds}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 mt-1 font-mono">
+                        {totalCartAdds > 0
+                          ? `Сегодня: ${todayCartAdds}`
+                          : 'Копится с обновления'}
+                      </p>
+                    </div>
+                    <div className="bg-[#09090B] border border-zinc-800/80 p-4">
+                      <p className="text-[11px] uppercase text-zinc-400">Кликов «Заказать»</p>
+                      <p className="font-mono text-2xl font-bold text-[#A3E635] mt-1">
+                        {totalOrderClicks}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 mt-1 font-mono">
+                        {totalOrderClicks > 0
+                          ? `Сегодня: ${todayOrderClicks}`
+                          : 'Копится с обновления'}
+                      </p>
+                    </div>
+                  </div>
 
-              <div className="lg:col-span-7 space-y-2.5">
-                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                  Самые просматриваемые вещи
-                </p>
-                {topViewedProducts.length === 0 ? (
-                  <div className="bg-[#09090B] border border-zinc-800/80 p-6 text-xs text-zinc-500 text-center">
-                    Статистика просмотров появится сразу после первых открытий карточек на сайте.
+                  {/* Section Breakdown */}
+                  <div className="bg-[#09090B] border border-zinc-800/80 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                          Разделы сайта
+                        </p>
+                        <div className="inline-flex border border-zinc-800 bg-[#111114]">
+                          <button
+                            type="button"
+                            onClick={() => setSectionMode('entry')}
+                            className={`px-2.5 py-1 text-[11px] font-mono cursor-pointer transition-colors ${
+                              sectionMode === 'entry'
+                                ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            Точки входа
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSectionMode('all')}
+                            className={`px-2.5 py-1 text-[11px] font-mono cursor-pointer transition-colors ${
+                              sectionMode === 'all'
+                                ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            Все переходы
+                          </button>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono text-zinc-500">
+                        {sectionMode === 'entry'
+                          ? `Сумма входов: ${sectionBreakdown.sum} (все визиты)`
+                          : sectionBreakdown.sum > 0
+                          ? `Всего открытий разделов: ${sectionBreakdown.sum}`
+                          : 'Копится с момента обновления'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                      {sectionBreakdown.rows.map((row) => (
+                        <div
+                          key={row.key}
+                          className="bg-[#111114] border border-zinc-800/80 px-3 py-2.5"
+                        >
+                          <p className="text-[11px] text-zinc-400 truncate">{row.label}</p>
+                          <p className="font-mono text-lg font-bold text-white mt-0.5 tabular-nums">
+                            {row.count}
+                          </p>
+                          {row.note && (
+                            <p className="text-[10px] font-mono text-zinc-500 truncate mt-0.5">
+                              {row.note}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                ) : (
-                  <div className="bg-[#09090B] border border-zinc-800/80 divide-y divide-zinc-800/80">
-                    {topViewedProducts.map((item, idx) => (
-                      <div key={item.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="font-mono text-xs text-zinc-500 w-5 shrink-0">
-                            {idx + 1}.
-                          </span>
-                          <div className="w-9 h-11 bg-[#141417] border border-zinc-800 overflow-hidden shrink-0">
-                            <SafeImage
-                              src={item.product.images[0]}
-                              alt={item.product.title}
-                              className="w-full h-full object-cover"
-                            />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-1">
+                    <div className="lg:col-span-5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                          Активность по дням
+                        </p>
+                        <div className="inline-flex border border-zinc-800 bg-[#09090B]">
+                          <button
+                            type="button"
+                            onClick={() => setAnalyticsChartDays(7)}
+                            className={`px-2 py-0.5 text-[11px] font-mono cursor-pointer ${
+                              analyticsChartDays === 7
+                                ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            7 дн
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAnalyticsChartDays(30)}
+                            className={`px-2 py-0.5 text-[11px] font-mono cursor-pointer ${
+                              analyticsChartDays === 30
+                                ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            30 дн
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="bg-[#09090B] border border-zinc-800/80 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400 pb-2 border-b border-zinc-800/80">
+                          <div className="flex items-center gap-3">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-1.5 bg-[#A3E635] inline-block" />
+                              Визиты
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-1.5 bg-sky-400 inline-block" />
+                              Вещи
+                            </span>
                           </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white truncate max-w-[200px] sm:max-w-[280px]">
-                              {item.product.title}
-                            </p>
-                            <p className="text-[11px] font-mono text-zinc-500">
-                              {item.product.price} BYN · {CATEGORY_LABELS[item.product.category]}
-                            </p>
+                          <span className="text-zinc-300">Среднее: {periodDepth} вещ./виз.</span>
+                        </div>
+
+                        <div className={`space-y-2.5 ${analyticsChartDays === 30 ? 'max-h-[420px] overflow-y-auto pr-1' : ''}`}>
+                          {recentDailyTraffic.map((d) => {
+                            const sitePct = Math.round((d.siteViews / maxSite) * 100);
+                            const prodPct = Math.round((d.productViews / maxProduct) * 100);
+                            const dayRatio =
+                              d.siteViews > 0 ? (d.productViews / d.siteViews).toFixed(1) : '—';
+                            return (
+                              <div
+                                key={d.key}
+                                className="grid grid-cols-[44px_1fr_auto] items-center gap-2.5 text-xs font-mono"
+                              >
+                                <span className="text-zinc-400 tabular-nums">{d.label}</span>
+                                <div className="space-y-1">
+                                  <div className="h-1.5 bg-zinc-900 overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#A3E635]"
+                                      style={{ width: `${d.siteViews > 0 ? Math.max(3, sitePct) : 0}%` }}
+                                    />
+                                  </div>
+                                  <div className="h-1.5 bg-zinc-900 overflow-hidden">
+                                    <div
+                                      className="h-full bg-sky-400"
+                                      style={{ width: `${d.productViews > 0 ? Math.max(3, prodPct) : 0}%` }}
+                                    />
+                                  </div>
+                                </div>
+                                <div className="text-right tabular-nums leading-tight">
+                                  <span className="text-zinc-200 whitespace-nowrap">
+                                    {d.siteViews} / {d.productViews} вещ.
+                                  </span>
+                                  <p className="text-[10px] text-zinc-500">{dayRatio} / виз.</p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="lg:col-span-7 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                          Самые просматриваемые вещи
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="inline-flex border border-zinc-800 bg-[#09090B]">
+                            {(
+                              [
+                                { key: 'all', label: 'Всё' },
+                                { key: '7d', label: '7 дн' },
+                                { key: 'today', label: 'Сегодня' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                onClick={() => setTopPeriod(opt.key)}
+                                className={`px-2 py-0.5 text-[11px] font-mono cursor-pointer ${
+                                  topPeriod === opt.key
+                                    ? 'bg-[#A3E635] text-[#09090B] font-bold'
+                                    : 'text-zinc-400 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="inline-flex border border-zinc-800 bg-[#09090B]">
+                            <button
+                              type="button"
+                              onClick={() => setTopStockFilter('all')}
+                              className={`px-2 py-0.5 text-[11px] font-mono cursor-pointer ${
+                                topStockFilter === 'all'
+                                  ? 'bg-zinc-700 text-white font-bold'
+                                  : 'text-zinc-400 hover:text-white'
+                              }`}
+                            >
+                              Все
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTopStockFilter('in_stock')}
+                              className={`px-2 py-0.5 text-[11px] font-mono cursor-pointer ${
+                                topStockFilter === 'in_stock'
+                                  ? 'bg-zinc-700 text-white font-bold'
+                                  : 'text-zinc-400 hover:text-white'
+                              }`}
+                            >
+                              В наличии
+                            </button>
                           </div>
                         </div>
-                        <span className="px-2.5 py-1 bg-[#18181B] border border-zinc-700 font-mono text-xs font-bold text-[#A3E635] shrink-0">
-                          {item.views} просм.
-                        </span>
                       </div>
-                    ))}
+
+                      {topViewedProducts.length === 0 ? (
+                        <div className="bg-[#09090B] border border-zinc-800/80 p-6 text-xs text-zinc-500 text-center">
+                          {topPeriod === 'all'
+                            ? 'Статистика просмотров появится сразу после первых открытий карточек на сайте.'
+                            : 'Посуточный топ собирается с момента обновления аналитики — за выбранный период данных пока нет.'}
+                        </div>
+                      ) : (
+                        <div className="bg-[#09090B] border border-zinc-800/80 divide-y divide-zinc-800/80">
+                          {topViewedProducts.map((item, idx) => (
+                            <a
+                              key={item.id}
+                              href={`/product/${encodeURIComponent(item.id)}`}
+                              onClick={(e) => {
+                                if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                                  e.preventDefault();
+                                  onNavigate({ page: 'product', productId: item.id });
+                                }
+                              }}
+                              className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#111114] transition-colors group"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span className="font-mono text-xs text-zinc-500 w-5 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <div className="w-9 h-11 bg-[#141417] border border-zinc-800 overflow-hidden shrink-0">
+                                  <SafeImage
+                                    src={item.product.images[0]}
+                                    alt={item.product.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <p className="text-xs font-semibold text-white group-hover:text-[#A3E635] truncate max-w-[180px] sm:max-w-[260px] transition-colors">
+                                      {item.product.title}
+                                    </p>
+                                    {!item.product.inStock && (
+                                      <span className="px-1.5 py-0.5 text-[9px] font-mono uppercase bg-red-500/15 border border-red-500/40 text-red-300 shrink-0">
+                                        Продано
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] font-mono text-zinc-500 truncate">
+                                    {item.product.price} BYN · {CATEGORY_LABELS[item.product.category]}
+                                    {item.cartAdds > 0 ? ` · корз. ${item.cartAdds}` : ''}
+                                    {item.orderClicks > 0 ? ` · заказ ${item.orderClicks}` : ''}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="px-2.5 py-1 bg-[#18181B] border border-zinc-700 font-mono text-xs font-bold text-[#A3E635] shrink-0">
+                                {item.views} просм.
+                              </span>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
+                </>
+              );
+            })()}
           </div>
 
           {/* Main 4 Stats Cards */}
@@ -1202,7 +1491,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
               <div className="divide-y divide-zinc-800/80">
                 {topInterestProducts.length === 0 ? (
                   <p className="py-6 text-xs text-zinc-500 text-center">
-                    Пока нет данных о добавлениях в «Примерки» и «Избранное» в этом браузере.
+                    Пока нет данных о добавлениях в «Корзину».
                   </p>
                 ) : (
                   topInterestProducts.map((item, idx) => (

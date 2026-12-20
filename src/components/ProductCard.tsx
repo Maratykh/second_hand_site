@@ -49,6 +49,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setProductInStock,
     deleteProduct,
     currency,
+    trackAnalyticsEvent,
   } = useStore();
 
   const isInCart = fittingIds.includes(product.id);
@@ -283,6 +284,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   href={orderTelegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackAnalyticsEvent('order_click', [product.id])}
                   className="w-full min-h-[38px] px-3 py-2 bg-[#A3E635] text-[#09090B] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-lime-300 transition-colors uppercase tracking-wider cursor-pointer"
                 >
                   <MessageCircle className="w-3.5 h-3.5 fill-current" />

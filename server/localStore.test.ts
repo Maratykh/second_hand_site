@@ -116,6 +116,23 @@ test('recordView tracks cookie-free site and product views without storing perso
     assert.equal(analytics.pageViews.catalog || 0, 0);
     assert.equal(analytics.pageViews.product, 1);
     assert.equal(analytics.productViews['vk-1675'], 2);
+    assert.equal(analytics.sectionViews.home, 1);
+    assert.equal(analytics.sectionViews.catalog, 1);
+    assert.equal(analytics.sectionViews.product, 2);
+    const dayKeys = Object.keys(analytics.dailyProductViewMap);
+    assert.equal(dayKeys.length, 1);
+    assert.equal(analytics.dailyProductViewMap[dayKeys[0]]['vk-1675'], 2);
+
+    await store.recordView('fittings', undefined, false);
+    await store.recordAnalyticsEvent('cart_add', ['vk-1675']);
+    await store.recordAnalyticsEvent('order_click', ['vk-1675', 'vk-100']);
+    const afterEvents = store.getAnalytics();
+    assert.equal(afterEvents.sectionViews.cart, 1);
+    assert.equal(afterEvents.totalCartAdds, 1);
+    assert.equal(afterEvents.totalOrderClicks, 1);
+    assert.equal(afterEvents.productCartAdds['vk-1675'], 1);
+    assert.equal(afterEvents.productOrderClicks['vk-1675'], 1);
+    assert.equal(afterEvents.productOrderClicks['vk-100'], 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -25,6 +25,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
     setFittingNote,
     clearFittings,
     currency,
+    trackAnalyticsEvent,
   } = useStore();
 
   const cartProducts = useMemo(
@@ -214,6 +215,7 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => trackAnalyticsEvent('order_click', [product.id])}
                         className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] bg-[#A3E635] text-[#09090B] text-xs font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors cursor-pointer"
                       >
                         <MessageCircle className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
@@ -264,7 +266,10 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
               href={orderAllTelegramUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => copyTextQuietly(orderAllMessage)}
+              onClick={() => {
+                copyTextQuietly(orderAllMessage);
+                trackAnalyticsEvent('order_click', inStockCartProducts.map((p) => p.id));
+              }}
               className="neon-btn w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[46px] bg-[#A3E635] text-[#09090B] text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors shrink-0"
             >
               <MessageCircle className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />

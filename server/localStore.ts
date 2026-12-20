@@ -108,7 +108,15 @@ export interface LocalAnalyticsData {
   dailySiteViews: Record<string, number>;
   dailyProductViews: Record<string, number>;
   pageViews: Record<string, number>;
+  sectionViews: Record<string, number>;
   productViews: Record<string, number>;
+  dailyProductViewMap: Record<string, Record<string, number>>;
+  totalCartAdds: number;
+  totalOrderClicks: number;
+  dailyCartAdds: Record<string, number>;
+  dailyOrderClicks: Record<string, number>;
+  productCartAdds: Record<string, number>;
+  productOrderClicks: Record<string, number>;
   updatedAtMs: number;
 }
 
@@ -281,10 +289,43 @@ export function createLocalStore(storageRoot: string) {
           ? raw.dailyProductViews
           : {},
       pageViews: raw.pageViews && typeof raw.pageViews === 'object' ? raw.pageViews : {},
+      sectionViews:
+        raw.sectionViews && typeof raw.sectionViews === 'object' ? raw.sectionViews : {},
       productViews:
         raw.productViews && typeof raw.productViews === 'object' ? raw.productViews : {},
+      dailyProductViewMap:
+        raw.dailyProductViewMap && typeof raw.dailyProductViewMap === 'object'
+          ? raw.dailyProductViewMap
+          : {},
+      totalCartAdds: typeof raw.totalCartAdds === 'number' ? raw.totalCartAdds : 0,
+      totalOrderClicks: typeof raw.totalOrderClicks === 'number' ? raw.totalOrderClicks : 0,
+      dailyCartAdds:
+        raw.dailyCartAdds && typeof raw.dailyCartAdds === 'object' ? raw.dailyCartAdds : {},
+      dailyOrderClicks:
+        raw.dailyOrderClicks && typeof raw.dailyOrderClicks === 'object'
+          ? raw.dailyOrderClicks
+          : {},
+      productCartAdds:
+        raw.productCartAdds && typeof raw.productCartAdds === 'object' ? raw.productCartAdds : {},
+      productOrderClicks:
+        raw.productOrderClicks && typeof raw.productOrderClicks === 'object'
+          ? raw.productOrderClicks
+          : {},
       updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : Date.now(),
     };
+  }
+
+  function pruneRecentDailyProductMap(
+    map: Record<string, Record<string, number>>,
+    maxDays = 30
+  ): Record<string, Record<string, number>> {
+    const keys = Object.keys(map).sort();
+    if (keys.length <= maxDays) return map;
+    const trimmed: Record<string, Record<string, number>> = {};
+    for (const k of keys.slice(keys.length - maxDays)) {
+      trimmed[k] = map[k];
+    }
+    return trimmed;
   }
 
   function pruneRecentDailyMap(map: Record<string, number>, maxDays = 90): Record<string, number> {
@@ -1018,7 +1059,7 @@ export function createLocalStore(storageRoot: string) {
         return stats;
       });
     },
-    recordView(page: string, productId?: string, countSiteVisit = true) {
+    recordView(page: string, productId?: string, countSiteVisit = true, countSectionView = true) {
       return enqueue(() => {
         if (!['home', 'catalog', 'product', 'fittings', 'cart', 'find-us', 'about'].includes(page)) {
           return loadAnalytics();
@@ -1026,6 +1067,7 @@ export function createLocalStore(storageRoot: string) {
         const nowMs = Date.now();
         const dayKey = getMinskDateKey(nowMs);
         const analytics = loadAnalytics();
+        const normalizedPage = page === 'fittings' ? 'cart' : page;
         if (countSiteVisit) {
           analytics.totalSiteViews += 1;
           analytics.dailySiteViews[dayKey] = (analytics.dailySiteViews[dayKey] || 0) + 1;
@@ -1033,11 +1075,59 @@ export function createLocalStore(storageRoot: string) {
           analytics.pageViews[page] = (analytics.pageViews[page] || 0) + 1;
         }
 
+        if (countSectionView) {
+          analytics.sectionViews[normalizedPage] = (analytics.sectionViews[normalizedPage] || 0) + 1;
+        }
+
         if (page === 'product' && typeof productId === 'string' && VALID_ID_RE.test(productId)) {
           analytics.totalProductViews += 1;
           analytics.dailyProductViews[dayKey] = (analytics.dailyProductViews[dayKey] || 0) + 1;
           analytics.dailyProductViews = pruneRecentDailyMap(analytics.dailyProductViews);
           analytics.productViews[productId] = (analytics.productViews[productId] || 0) + 1;
+          const dayProducts =
+            analytics.dailyProductViewMap[dayKey] && typeof analytics.dailyProductViewMap[dayKey] === 'object'
+              ? { ...analytics.dailyProductViewMap[dayKey] }
+              : {};
+          dayProducts[productId] = (dayProducts[productId] || 0) + 1;
+          analytics.dailyProductViewMap[dayKey] = dayProducts;
+          analytics.dailyProductViewMap = pruneRecentDailyProductMap(analytics.dailyProductViewMap);
+        }
+
+        analytics.updatedAtMs = nowMs;
+        atomicWriteJson(analyticsPath, analytics);
+        return analytics;
+      });
+    },
+    recordAnalyticsEvent(event: 'cart_add' | 'order_click', productIds?: string[]) {
+      return enqueue(() => {
+        if (event !== 'cart_add' && event !== 'order_click') {
+          return loadAnalytics();
+        }
+        const nowMs = Date.now();
+        const dayKey = getMinskDateKey(nowMs);
+        const analytics = loadAnalytics();
+        const cleanIds = Array.isArray(productIds)
+          ? Array.from(
+              new Set(
+                productIds.filter((id): id is string => typeof id === 'string' && VALID_ID_RE.test(id))
+              )
+            ).slice(0, 50)
+          : [];
+
+        if (event === 'cart_add') {
+          analytics.totalCartAdds += 1;
+          analytics.dailyCartAdds[dayKey] = (analytics.dailyCartAdds[dayKey] || 0) + 1;
+          analytics.dailyCartAdds = pruneRecentDailyMap(analytics.dailyCartAdds);
+          for (const id of cleanIds) {
+            analytics.productCartAdds[id] = (analytics.productCartAdds[id] || 0) + 1;
+          }
+        } else {
+          analytics.totalOrderClicks += 1;
+          analytics.dailyOrderClicks[dayKey] = (analytics.dailyOrderClicks[dayKey] || 0) + 1;
+          analytics.dailyOrderClicks = pruneRecentDailyMap(analytics.dailyOrderClicks);
+          for (const id of cleanIds) {
+            analytics.productOrderClicks[id] = (analytics.productOrderClicks[id] || 0) + 1;
+          }
         }
 
         analytics.updatedAtMs = nowMs;

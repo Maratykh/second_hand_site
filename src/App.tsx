@@ -132,15 +132,17 @@ const AppShell: React.FC = () => {
       document.title = 'Панель управления | Лавка Зомби';
     }
 
-    if (route.page !== 'admin' && route.page !== 'checkout') {
-      trackPageView(route.page, route.page === 'product' ? route.productId : undefined);
-    }
-
     // Preserve catalog scroll when returning from a product page
     if (route.page === 'catalog' && prev.page === 'product') {
       return;
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [route]);
+
+  useEffect(() => {
+    if (route.page !== 'admin' && route.page !== 'checkout') {
+      trackPageView(route.page, route.page === 'product' ? route.productId : undefined);
+    }
   }, [route, trackPageView]);
 
   const navigate = useCallback(

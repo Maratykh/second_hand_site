@@ -206,6 +206,7 @@ interface StoreContextValue {
   analyticsStats: SiteAnalyticsStats | null;
   refreshAnalytics: () => Promise<void>;
   trackPageView: (page: 'home' | 'catalog' | 'product' | 'fittings' | 'cart' | 'find-us' | 'about', productId?: string) => void;
+  trackAnalyticsEvent: (event: 'cart_add' | 'order_click', productIds?: string[]) => void;
   getSoldProductMeta: (productId: string) => { category: ProductCategory } | null;
 }
 
@@ -215,7 +216,15 @@ export interface SiteAnalyticsStats {
   dailySiteViews: Record<string, number>;
   dailyProductViews: Record<string, number>;
   pageViews: Record<string, number>;
+  sectionViews?: Record<string, number>;
   productViews: Record<string, number>;
+  dailyProductViewMap?: Record<string, Record<string, number>>;
+  totalCartAdds?: number;
+  totalOrderClicks?: number;
+  dailyCartAdds?: Record<string, number>;
+  dailyOrderClicks?: Record<string, number>;
+  productCartAdds?: Record<string, number>;
+  productOrderClicks?: Record<string, number>;
   updatedAtMs: number;
 }
 
@@ -719,9 +728,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .catch(() => {});
   }, []);
 
+  const trackAnalyticsEvent = useCallback(
+    (event: 'cart_add' | 'order_click', productIds?: string[]) => {
+      if (!authReady || isAdmin) return;
+      void fetch('/api/analytics/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        keepalive: true,
+        body: JSON.stringify({
+          event,
+          ...(Array.isArray(productIds) && productIds.length > 0 ? { productIds } : {}),
+        }),
+      }).catch(() => {});
+    },
+    [authReady, isAdmin]
+  );
+
   const trackPageView = useCallback(
     (page: 'home' | 'catalog' | 'product' | 'fittings' | 'cart' | 'find-us' | 'about', productId?: string) => {
-      if (isAdmin) return;
+      if (!authReady || isAdmin) return;
       const key = `${page}:${productId || ''}`;
       const now = Date.now();
       if (lastTrackedViewRef.current && lastTrackedViewRef.current.key === key && now - lastTrackedViewRef.current.at < 1500) {
@@ -760,8 +786,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
 
-      if (!isNewSiteVisit && !isNewProductView) return;
-
       void fetch('/api/analytics/view', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -771,10 +795,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           page,
           ...(isNewProductView && productId ? { productId } : {}),
           countSiteVisit: isNewSiteVisit,
+          countSectionView: true,
         }),
       }).catch(() => {});
     },
-    [isAdmin]
+    [authReady, isAdmin]
   );
 
   const toggleFitting = useCallback(
@@ -783,7 +808,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const exists = prev.includes(product.id);
         const next = toggleIdInList(prev, product.id);
         setWishlistIds(next);
-        if (!exists) recordProductInterest(product.id, 'fitting');
+        if (!exists) {
+          recordProductInterest(product.id, 'fitting');
+          trackAnalyticsEvent('cart_add', [product.id]);
+        }
         showToast(
           exists
             ? `Убрано из корзины: ${product.title}`
@@ -792,7 +820,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return next;
       });
     },
-    [showToast, recordProductInterest]
+    [showToast, recordProductInterest, trackAnalyticsEvent]
   );
 
   const setFittingNote = useCallback((productId: string, note: string) => {
@@ -1207,6 +1235,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     analyticsStats,
     refreshAnalytics,
     trackPageView,
+    trackAnalyticsEvent,
     getSoldProductMeta,
   };
 

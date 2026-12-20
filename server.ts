@@ -417,10 +417,11 @@ async function createServer() {
       res.json({ ok: true, ignored: true });
       return;
     }
-    const { page, productId, countSiteVisit } = (req.body || {}) as {
+    const { page, productId, countSiteVisit, countSectionView } = (req.body || {}) as {
       page?: string;
       productId?: string;
       countSiteVisit?: boolean;
+      countSectionView?: boolean;
     };
     if (
       typeof page !== 'string' ||
@@ -433,10 +434,35 @@ async function createServer() {
       .recordView(
         page,
         typeof productId === 'string' ? productId : undefined,
-        countSiteVisit !== false
+        countSiteVisit !== false,
+        countSectionView !== false
       )
       .then(() => res.json({ ok: true }))
       .catch(() => res.status(500).json({ error: 'Failed to record view' }));
+  });
+
+  app.post('/api/analytics/event', (req, res) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const verified = store.verifySessionToken(cookies[ADMIN_COOKIE_NAME]);
+    if (verified.valid) {
+      res.json({ ok: true, ignored: true });
+      return;
+    }
+    const { event, productIds } = (req.body || {}) as {
+      event?: string;
+      productIds?: unknown;
+    };
+    if (event !== 'cart_add' && event !== 'order_click') {
+      res.status(400).json({ error: 'Invalid event' });
+      return;
+    }
+    const ids = Array.isArray(productIds)
+      ? productIds.filter((x): x is string => typeof x === 'string')
+      : undefined;
+    store
+      .recordAnalyticsEvent(event, ids)
+      .then(() => res.json({ ok: true }))
+      .catch(() => res.status(500).json({ error: 'Failed to record event' }));
   });
 
   app.get('/api/admin/analytics', requireAdmin, (_req, res) => {

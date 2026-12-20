@@ -21,7 +21,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
-  const { validFittingCount, fittingIds, fittingNotes, products, currency, isAdmin, promoSettings } = useStore();
+  const { validFittingCount, fittingIds, fittingNotes, products, currency, isAdmin, promoSettings, trackAnalyticsEvent } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [headerSearch, setHeaderSearch] = useState('');
 
@@ -186,7 +186,10 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
             href={headerOrderUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => copyTextQuietly(headerOrderMessage)}
+            onClick={() => {
+              copyTextQuietly(headerOrderMessage);
+              trackAnalyticsEvent('order_click', inStockCartProducts.map((p) => p.id));
+            }}
             className="neon-btn inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[40px] bg-[#A3E635] text-[#09090B] text-[11px] sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors whitespace-nowrap cursor-pointer shadow-sm"
           >
             <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 fill-current" aria-hidden="true" />

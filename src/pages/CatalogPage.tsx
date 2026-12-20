@@ -28,7 +28,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   initialInStock,
   onNavigate,
 }) => {
-  const { products, productsLoading, fittingIds, fittingNotes, isAdmin, currency, customSortOrder, saveCatalogOrder } = useStore();
+  const { products, productsLoading, fittingIds, fittingNotes, isAdmin, currency, customSortOrder, saveCatalogOrder, trackAnalyticsEvent } = useStore();
 
   const validInitialCat: ProductCategory | 'all' = PRODUCT_CATEGORIES.some(
     (c) => c.key === initialCategory
@@ -1236,7 +1236,10 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               href={cartOrderTelegramUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => copyTextQuietly(cartOrderMessage)}
+              onClick={() => {
+                copyTextQuietly(cartOrderMessage);
+                trackAnalyticsEvent('order_click', inStockCartProducts.map((p) => p.id));
+              }}
               className="neon-btn inline-flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 min-h-[42px] bg-[#A3E635] text-[#09090B] text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors shrink-0 whitespace-nowrap"
             >
               <MessageCircle className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
