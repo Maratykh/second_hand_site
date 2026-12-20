@@ -30,6 +30,8 @@ export function parseVkItemDescription(
   let title = '';
   let price = 0;
   let size: ProductSize = 'M';
+  let sizeMatchedExplicitly = false;
+  let waistCandidate: ProductSize | null = null;
   let category: ProductCategory = defaultCategory;
   const measurements: ProductMeasurements = {};
 
@@ -51,35 +53,56 @@ export function parseVkItemDescription(
       price = parseInt(priceMatch[1], 10);
     }
 
-    // Size (prioritize intermediate ranges and longer tokens like XXS/XS/XXL before single S/M/L)
+    // Size (prioritize intermediate ranges, W-waist for jeans/pants, and longer tokens like XXS/XS/XXL before single S/M/L)
     const sizeMatch = line.match(/(?:[рp]азмер[ыа]?|size)(?:\s*\([^)]*\))?[:\s-]*([^\n]+)/i);
     if (sizeMatch) {
       const raw = sizeMatch[1].trim().toUpperCase().replace(/\s+/g, ' ');
       const compactRange = raw.replace(/\s*([-/])\s*/g, '$1');
+      const waistMatch = raw.match(/\bW\s*(\d{2})\b/);
+      const bareWaistMatch = raw.match(/^(\d{2})(?:\s*(?:ПОЯС|WAIST|X\s*\d{2}))?(?:\s|$)/);
+      if (waistMatch) {
+        waistCandidate = `W${waistMatch[1]}`;
+      } else if (bareWaistMatch) {
+        const wn = parseInt(bareWaistMatch[1], 10);
+        if (wn >= 24 && wn <= 50) waistCandidate = `W${wn}`;
+      }
+
       if (raw === 'OS' || raw === 'ONE-SIZE' || raw.includes('ONE SIZE') || /\bOS\b/.test(raw)) {
         size = 'ONE SIZE';
+        sizeMatchedExplicitly = true;
       } else if (/(?:^|\b)XS[-/]S\b/.test(compactRange)) {
         size = 'XS-S';
+        sizeMatchedExplicitly = true;
       } else if (/(?:^|\b)S[-/]M\b/.test(compactRange)) {
         size = 'S-M';
+        sizeMatchedExplicitly = true;
       } else if (/(?:^|\b)M[-/]L\b/.test(compactRange)) {
         size = 'M-L';
+        sizeMatchedExplicitly = true;
       } else if (/(?:^|\b)L[-/]XL\b/.test(compactRange)) {
         size = 'L-XL';
+        sizeMatchedExplicitly = true;
       } else if (/(?:^|\b)XL[-/]XXL\b/.test(compactRange)) {
         size = 'XL-XXL';
+        sizeMatchedExplicitly = true;
       } else if (/\bXXL\b/.test(raw) || raw.includes('XXL')) {
         size = 'XXL';
+        sizeMatchedExplicitly = true;
       } else if (/\bXXS\b/.test(raw) || /\bXS\b/.test(raw)) {
         size = 'XS';
+        sizeMatchedExplicitly = true;
       } else if (/\bXL\b/.test(raw)) {
         size = 'XL';
+        sizeMatchedExplicitly = true;
       } else if (/\bL\b/.test(raw)) {
         size = 'L';
+        sizeMatchedExplicitly = true;
       } else if (/\bM\b/.test(raw) || raw === 'М' || /^М\b/.test(raw)) {
         size = 'M';
+        sizeMatchedExplicitly = true;
       } else if (/\bS\b/.test(raw)) {
         size = 'S';
+        sizeMatchedExplicitly = true;
       }
     }
 
@@ -119,6 +142,10 @@ export function parseVkItemDescription(
     category = 'sport_pants';
   } else if (/джинс|брюк|штаны|карго/i.test(lowerText)) {
     category = 'pants';
+  }
+
+  if (waistCandidate && (category === 'pants' || !sizeMatchedExplicitly)) {
+    size = waistCandidate;
   }
 
   return {

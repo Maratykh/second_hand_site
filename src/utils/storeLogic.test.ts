@@ -12,6 +12,7 @@ import {
   extractApiPhotoId,
   extractVkPhotosFromAlPhotosPayload,
   extractVkPublicAlbumPhotoUrls,
+  extractWaistNumber,
   filterAndSortProducts,
   formatMeasurementValue,
   formatOrderPriceLabel,
@@ -19,6 +20,7 @@ import {
   formatPriceBYN,
   generateOrderNumber,
   isVkAlbumsListUrl,
+  matchesSizeFilter,
   parseVkAlbumInput,
   removeFromCartList,
   sanitizeImageUrl,
@@ -83,6 +85,23 @@ test('filterAndSortProducts filters by category, size, hides drafts, and sorts b
       (p) => (p.category === 'jackets' || p.category === 'hoodies') && p.sizes.includes('M')
     )
   );
+});
+
+test('extractWaistNumber and matchesSizeFilter handle jeans W-size range buckets accurately', () => {
+  assert.equal(extractWaistNumber('W32'), 32);
+  assert.equal(extractWaistNumber('w 28'), 28);
+  assert.equal(extractWaistNumber('M-L'), null);
+
+  assert.equal(matchesSizeFilter(['W26'], 'W28 и менее'), true);
+  assert.equal(matchesSizeFilter(['W28'], 'W28 и менее'), true);
+  assert.equal(matchesSizeFilter(['W29'], 'W28 и менее'), false);
+  assert.equal(matchesSizeFilter(['W32'], 'W32'), true);
+  assert.equal(matchesSizeFilter(['W 32'], 'W32'), true);
+  assert.equal(matchesSizeFilter(['W33'], 'W32'), false);
+  assert.equal(matchesSizeFilter(['W36'], 'W38 и более'), false);
+  assert.equal(matchesSizeFilter(['W38'], 'W38 и более'), true);
+  assert.equal(matchesSizeFilter(['W42'], 'W38 и более'), true);
+  assert.equal(matchesSizeFilter(['M'], 'W28 и менее'), false);
 });
 
 test('toggleIdInList adds and removes IDs cleanly for fittings and wishlist', () => {

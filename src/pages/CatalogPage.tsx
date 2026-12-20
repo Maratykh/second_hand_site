@@ -2,10 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { ArrowUpDown, CheckCircle2, Clock, CornerDownRight, GripVertical, MessageCircle, RotateCcw, Search, ShoppingBag, SlidersHorizontal, X, XCircle } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { ProductCategory, ProductSize } from '../types/store';
-import { ALL_SIZES, BRAND_INFO, CATEGORY_LABELS, CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, matchesProductSubCategory, PRODUCT_CATEGORIES, SHOE_SIZES } from '../types/store';
+import { BRAND_INFO, CATEGORY_LABELS, CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, JEANS_SIZE_FILTERS, matchesProductSubCategory, PRODUCT_CATEGORIES, SHOE_SIZES } from '../types/store';
 import { CurrencyToggle } from '../components/CurrencyToggle';
 import { ProductCard } from '../components/ProductCard';
-import { buildCartOrderMessage, buildCartOrderTelegramUrl, BYN_TO_RUB_RATE, convertPrice, copyTextQuietly, formatPrice } from '../utils/storeLogic';
+import { buildCartOrderMessage, buildCartOrderTelegramUrl, BYN_TO_RUB_RATE, convertPrice, copyTextQuietly, extractWaistNumber, formatPrice, matchesSizeFilter } from '../utils/storeLogic';
 import {
   clearCatalogReturnSnapshot,
   normalizeCatalogHash,
@@ -56,10 +56,12 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const singleCategory: ProductCategory | null =
     selectedCategories.length === 1 ? selectedCategories[0] : null;
   const [subCategory, setSubCategory] = useState<string>(savedCatalogSnapshot?.subCategory || 'all');
-  const [sizeMode, setSizeMode] = useState<'clothing' | 'shoes'>(() => {
+  const [sizeMode, setSizeMode] = useState<'clothing' | 'shoes' | 'jeans'>(() => {
     if (savedCatalogSnapshot?.sizeMode) return savedCatalogSnapshot.sizeMode;
     const initCats = savedCategories ?? (validInitialCat !== 'all' ? [validInitialCat] : []);
-    return initCats.length === 1 && initCats[0] === 'shoes' ? 'shoes' : 'clothing';
+    if (initCats.length === 1 && initCats[0] === 'shoes') return 'shoes';
+    if (initCats.length === 1 && initCats[0] === 'pants') return 'jeans';
+    return 'clothing';
   });
   const [selectedSizes, setSelectedSizes] = useState<ProductSize[]>(
     Array.isArray(savedCatalogSnapshot?.selectedSizes) ? savedCatalogSnapshot.selectedSizes : []
@@ -186,11 +188,34 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     setMaxPrice((cur) => convertInput(cur));
   }, [currency]);
 
+  const isJeansSizeToken = (s: ProductSize): boolean =>
+    JEANS_SIZE_FILTERS.includes(s) || extractWaistNumber(s) !== null;
+
+  const isShoeSizeToken = (s: ProductSize): boolean => SHOE_SIZES.includes(s);
+
+  const pruneSizesForMode = (mode: 'clothing' | 'shoes' | 'jeans') => {
+    setSelectedSizes((prev) =>
+      prev.filter((sz) => {
+        if (mode === 'jeans') return isJeansSizeToken(sz);
+        if (mode === 'shoes') return isShoeSizeToken(sz);
+        return !isJeansSizeToken(sz) && !isShoeSizeToken(sz);
+      })
+    );
+  };
+
+  const handleSetSizeMode = (mode: 'clothing' | 'shoes' | 'jeans') => {
+    setSizeMode(mode);
+    pruneSizesForMode(mode);
+  };
+
   const handleSelectCategory = (newCat: ProductCategory | 'all') => {
     setSubCategory('all');
     if (newCat === 'all') {
       setSelectedCategories([]);
-      setSizeMode('clothing');
+      if (sizeMode === 'jeans') {
+        setSizeMode('clothing');
+        pruneSizesForMode('clothing');
+      }
       return;
     }
 
@@ -199,12 +224,49 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       const next = exists ? prev.filter((c) => c !== newCat) : [...prev, newCat];
       if (next.length === 1 && next[0] === 'shoes') {
         setSizeMode('shoes');
-      } else if (!next.includes('shoes')) {
+        pruneSizesForMode('shoes');
+      } else if (next.length === 1 && next[0] === 'pants') {
+        setSizeMode('jeans');
+        pruneSizesForMode('jeans');
+      } else if (!next.includes('shoes') && !next.includes('pants')) {
         setSizeMode('clothing');
+        pruneSizesForMode('clothing');
+      } else if (!next.includes('shoes') && sizeMode === 'shoes') {
+        setSizeMode('clothing');
+        pruneSizesForMode('clothing');
+      } else if (!next.includes('pants') && sizeMode === 'jeans') {
+        setSizeMode('clothing');
+        pruneSizesForMode('clothing');
       }
       return next;
     });
   };
+
+  const activeSizeMode: 'clothing' | 'shoes' | 'jeans' =
+    singleCategory === 'shoes'
+      ? 'shoes'
+      : singleCategory === 'pants'
+      ? 'jeans'
+      : sizeMode;
+
+  const activeSizeOptions: ProductSize[] =
+    activeSizeMode === 'shoes'
+      ? SHOE_SIZES
+      : activeSizeMode === 'jeans'
+      ? JEANS_SIZE_FILTERS
+      : CLOTHING_SIZES;
+
+  const showSizeModeSwitcher =
+    selectedCategories.length === 0 ||
+    (selectedCategories.length > 1 &&
+      (selectedCategories.includes('shoes') || selectedCategories.includes('pants')));
+
+  const activeSizeLabel =
+    activeSizeMode === 'shoes'
+      ? 'Размеры обуви (EU)'
+      : activeSizeMode === 'jeans'
+      ? 'Размеры джинс (W)'
+      : 'Размеры';
 
   const handleToggleSize = (sz: ProductSize) => {
     setSelectedSizes((prev) =>
@@ -265,9 +327,9 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       }
     }
 
-    // Sizes (Multi-select: match items containing ANY of the selected sizes)
+    // Sizes (Multi-select: match items containing ANY of the selected sizes / W-ranges)
     if (selectedSizes.length > 0) {
-      result = result.filter((p) => p.sizes.some((sz) => selectedSizes.includes(sz)));
+      result = result.filter((p) => selectedSizes.some((f) => matchesSizeFilter(p.sizes, f)));
     }
 
     // Price Filter (Min and/or Max in active display currency)
@@ -636,31 +698,44 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           {/* Row 1: Multi-select Sizes & Sort */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Размеры">
-              {(selectedCategories.length === 0 || (selectedCategories.length > 1 && selectedCategories.includes('shoes'))) && (
+              {showSizeModeSwitcher && (
                 <div className="inline-flex rounded border border-zinc-800 p-0.5 bg-[#09090B] mr-2">
                   <button
                     type="button"
-                    onClick={() => setSizeMode('clothing')}
+                    onClick={() => handleSetSizeMode('clothing')}
                     className={`px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                       sizeMode === 'clothing' ? 'bg-zinc-700 text-white font-bold' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     Одежда
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setSizeMode('shoes')}
-                    className={`px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
-                      sizeMode === 'shoes' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Обувь (EU)
-                  </button>
+                  {(selectedCategories.length === 0 || selectedCategories.includes('shoes')) && (
+                    <button
+                      type="button"
+                      onClick={() => handleSetSizeMode('shoes')}
+                      className={`px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                        sizeMode === 'shoes' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Обувь (EU)
+                    </button>
+                  )}
+                  {selectedCategories.length > 1 && selectedCategories.includes('pants') && (
+                    <button
+                      type="button"
+                      onClick={() => handleSetSizeMode('jeans')}
+                      className={`px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                        sizeMode === 'jeans' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Джинсы (W)
+                    </button>
+                  )}
                 </div>
               )}
 
               <span className="text-xs font-medium text-zinc-400 mr-1 flex items-center gap-1.5">
-                <span>{(singleCategory === 'shoes') || sizeMode === 'shoes' ? 'Размеры обуви (EU):' : 'Размеры:'}</span>
+                <span>{activeSizeLabel}:</span>
                 {selectedSizes.length > 0 && (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#A3E635] text-[#09090B] font-bold rounded">
                     {selectedSizes.length}
@@ -678,7 +753,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               >
                 Все
               </button>
-              {((singleCategory === 'shoes') || sizeMode === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES).map((sz) => {
+              {activeSizeOptions.map((sz) => {
                 const isSelected = selectedSizes.includes(sz);
                 return (
                   <button
@@ -863,28 +938,41 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium uppercase tracking-wider text-zinc-300">
-                    {(singleCategory === 'shoes') || sizeMode === 'shoes' ? 'Размеры обуви (EU)' : 'Размеры'}
+                    {activeSizeLabel}
                   </span>
-                  {(selectedCategories.length === 0 || (selectedCategories.length > 1 && selectedCategories.includes('shoes'))) && (
+                  {showSizeModeSwitcher && (
                     <div className="inline-flex border border-zinc-800 p-0.5 bg-[#09090B]">
                       <button
                         type="button"
-                        onClick={() => setSizeMode('clothing')}
+                        onClick={() => handleSetSizeMode('clothing')}
                         className={`px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
                           sizeMode === 'clothing' ? 'bg-zinc-700 text-white font-bold' : 'text-zinc-400'
                         }`}
                       >
                         Одежда
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setSizeMode('shoes')}
-                        className={`px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
-                          sizeMode === 'shoes' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'text-zinc-400'
-                        }`}
-                      >
-                        Обувь
-                      </button>
+                      {(selectedCategories.length === 0 || selectedCategories.includes('shoes')) && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetSizeMode('shoes')}
+                          className={`px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                            sizeMode === 'shoes' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'text-zinc-400'
+                          }`}
+                        >
+                          Обувь
+                        </button>
+                      )}
+                      {selectedCategories.length > 1 && selectedCategories.includes('pants') && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetSizeMode('jeans')}
+                          className={`px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                            sizeMode === 'jeans' ? 'bg-[#A3E635] text-[#09090B] font-bold' : 'text-zinc-400'
+                          }`}
+                        >
+                          Джинсы
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -901,7 +989,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                   >
                     Все
                   </button>
-                  {((singleCategory === 'shoes') || sizeMode === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES).map((sz) => {
+                  {activeSizeOptions.map((sz) => {
                     const isSelected = selectedSizes.includes(sz);
                     return (
                       <button

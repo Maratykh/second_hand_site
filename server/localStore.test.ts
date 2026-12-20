@@ -318,3 +318,81 @@ test('runIntermediateSizesMigrationOnce normalizes adjacent pairs and keeps mult
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('runJeansWaistSizesMigrationOnce normalizes pants waist sizes cleanly while keeping vk-773 override', () => {
+  const dir = makeTempStorage();
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'catalog_state.json'),
+      JSON.stringify({
+        deletedIds: [],
+        stockOverrides: {},
+        productOverrides: {},
+        soldTimestamps: {},
+        aiDropDescCleanedV1: true,
+        intermediateSizesCleanedV1: true,
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(dir, 'catalog_feed.json'),
+      JSON.stringify({
+        items: {
+          prod_jeans_1: {
+            title: 'Джинсы Levis',
+            description: '',
+            price: 75,
+            currency: 'BYN',
+            category: 'pants',
+            sizes: ['W 34 (пояс)'],
+            images: ['/api/photo?id=ph_j1'],
+            era: 'Винтаж / Y2K',
+            condition: '',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+          prod_jeans_2: {
+            title: 'Чиносы Dickies',
+            description: '',
+            price: 80,
+            currency: 'BYN',
+            category: 'pants',
+            sizes: ['32'],
+            images: ['/api/photo?id=ph_j2'],
+            era: 'Винтаж / Y2K',
+            condition: '',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+          'vk-773': {
+            title: 'Джинсы BeeGee',
+            description: 'Pазмер: W28',
+            price: 65,
+            currency: 'BYN',
+            category: 'pants',
+            sizes: ['M'],
+            images: ['/assets/products/vk-773.webp'],
+            era: 'Винтаж / Y2K',
+            condition: '',
+            status: 'published',
+            inStock: true,
+            featured: false,
+          },
+        },
+        updatedAtMs: Date.now(),
+      }),
+      'utf8'
+    );
+
+    const store = createLocalStore(dir);
+    const snap = store.getSnapshot();
+    assert.equal(snap.state.jeansWaistSizesCleanedV1, true);
+    assert.deepEqual(snap.feedItems['prod_jeans_1'].sizes, ['W34']);
+    assert.deepEqual(snap.feedItems['prod_jeans_2'].sizes, ['W32']);
+    assert.deepEqual(snap.feedItems['vk-773'].sizes, ['M']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

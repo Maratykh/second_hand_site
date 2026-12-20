@@ -58,6 +58,7 @@ export interface LocalCatalogState {
   customSortOrder?: string[];
   aiDropDescCleanedV1?: boolean;
   intermediateSizesCleanedV1?: boolean;
+  jeansWaistSizesCleanedV1?: boolean;
   heroSettings: LocalHeroSettings;
   promoSettings: LocalPromoSettings;
   updatedAtMs: number;
@@ -249,6 +250,7 @@ export function createLocalStore(storageRoot: string) {
         : [],
       aiDropDescCleanedV1: Boolean(raw.aiDropDescCleanedV1),
       intermediateSizesCleanedV1: Boolean(raw.intermediateSizesCleanedV1),
+      jeansWaistSizesCleanedV1: Boolean(raw.jeansWaistSizesCleanedV1),
       heroSettings: { ...DEFAULT_HERO, ...(raw.heroSettings || {}) },
       promoSettings: { ...DEFAULT_PROMO, ...(raw.promoSettings || {}) },
       updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : Date.now(),
@@ -625,9 +627,84 @@ export function createLocalStore(storageRoot: string) {
     atomicWriteJson(statePath, state);
   }
 
+  function normalizePantsWaistSizeToken(raw: unknown): string | null {
+    const str = String(raw || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, ' ');
+    if (!str) return null;
+    const wMatch = str.match(/^W\s*(\d{2})(?:\s*(?:\/L\s*\d{2}|\([^)]*\)|ПОЯС|WAIST))?$/i) || str.match(/^W\s*(\d{2})\b/i);
+    if (wMatch) return `W${wMatch[1]}`;
+    const bare = str.match(/^(\d{2})(?:\s*(?:ПОЯС|WAIST|X\s*\d{2}))?$/i);
+    if (bare) {
+      const n = parseInt(bare[1], 10);
+      if (n >= 24 && n <= 50) return `W${n}`;
+    }
+    return null;
+  }
+
+  function runJeansWaistSizesMigrationOnce(): void {
+    if (!fs.existsSync(statePath) && !fs.existsSync(feedPath)) return;
+    const state = loadState();
+    if (state.jeansWaistSizesCleanedV1) return;
+
+    const nowMs = Date.now();
+    const feed = loadFeed();
+    let feedChanged = false;
+    const descWRe = /(?:[рp]азмер[ыа]?|size)(?:\s*\([^)]*\))?[:\s-]*([^\n]+)/i;
+
+    for (const [id, item] of Object.entries(feed.items)) {
+      if (!item || typeof item !== 'object' || item.category !== 'pants' || id === 'vk-773') continue;
+      let nextSizes: string[] | null = null;
+      if (typeof item.description === 'string') {
+        const m = item.description.match(descWRe);
+        if (m) {
+          const line = m[1].trim().toUpperCase().replace(/\s+/g, ' ');
+          const wm = line.match(/\bW\s*(\d{2})\b/) || line.match(/^(\d{2})(?:\s*(?:ПОЯС|WAIST|X\s*\d{2})|\s|$)/);
+          if (wm) {
+            const n = parseInt(wm[1], 10);
+            if (n >= 24 && n <= 50) {
+              nextSizes = [`W${n}`];
+            }
+          }
+        }
+      }
+      if (!nextSizes && Array.isArray(item.sizes)) {
+        const normalized = item.sizes.map((s) => normalizePantsWaistSizeToken(s) || String(s || '').trim());
+        if (JSON.stringify(normalized) !== JSON.stringify(item.sizes)) {
+          nextSizes = normalized;
+        }
+      }
+      if (nextSizes && JSON.stringify(item.sizes) !== JSON.stringify(nextSizes)) {
+        item.sizes = nextSizes;
+        feedChanged = true;
+      }
+    }
+
+    for (const [id, ov] of Object.entries(state.productOverrides)) {
+      if (!ov || typeof ov !== 'object' || id === 'vk-773' || !Array.isArray(ov.sizes)) continue;
+      if (ov.category === 'pants') {
+        const normalized = ov.sizes.map((s) => normalizePantsWaistSizeToken(s) || String(s || '').trim());
+        if (JSON.stringify(normalized) !== JSON.stringify(ov.sizes)) {
+          ov.sizes = normalized;
+        }
+      }
+    }
+
+    if (feedChanged) {
+      feed.updatedAtMs = nowMs;
+      atomicWriteJson(feedPath, feed);
+    }
+
+    state.jeansWaistSizesCleanedV1 = true;
+    state.updatedAtMs = nowMs;
+    atomicWriteJson(statePath, state);
+  }
+
   const init = getOrInitAuth();
   runAiDropDescriptionsCleanupOnce();
   runIntermediateSizesMigrationOnce();
+  runJeansWaistSizesMigrationOnce();
 
   return {
     initialGeneratedPassword: init.generatedInitialPassword,

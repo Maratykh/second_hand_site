@@ -19,6 +19,33 @@ export interface CatalogFilters {
   onlyInStock: boolean;
 }
 
+export function extractWaistNumber(raw: string): number | null {
+  const m = String(raw || '').trim().toUpperCase().match(/^W\s*(\d{2})$/);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function matchesSizeFilter(productSizes: ProductSize[], filterSize: ProductSize): boolean {
+  if (filterSize === 'W28 и менее') {
+    return productSizes.some((sz) => {
+      const w = extractWaistNumber(sz);
+      return w !== null && w <= 28;
+    });
+  }
+  if (filterSize === 'W38 и более') {
+    return productSizes.some((sz) => {
+      const w = extractWaistNumber(sz);
+      return w !== null && w >= 38;
+    });
+  }
+  const targetW = extractWaistNumber(filterSize);
+  if (targetW !== null) {
+    return productSizes.some((sz) => extractWaistNumber(sz) === targetW);
+  }
+  return productSizes.includes(filterSize);
+}
+
 export function filterAndSortProducts(products: Product[], filters: CatalogFilters): Product[] {
   const query = filters.search.trim().toLowerCase();
 
@@ -31,7 +58,7 @@ export function filterAndSortProducts(products: Product[], filters: CatalogFilte
     } else if (filters.category !== 'all' && product.category !== filters.category) {
       return false;
     }
-    if (filters.size !== 'all' && !product.sizes.includes(filters.size)) return false;
+    if (filters.size !== 'all' && !matchesSizeFilter(product.sizes, filters.size)) return false;
     if (query.length > 0) {
       const haystack = `${product.title} ${product.description} ${product.era}`.toLowerCase();
       if (!haystack.includes(query)) return false;

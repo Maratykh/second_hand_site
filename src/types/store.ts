@@ -419,6 +419,20 @@ export const CLOTHING_SIZES: ProductSize[] = [
 export const SHOE_SIZES: ProductSize[] = [
   '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45', '46', '47', '48', '49', '50'
 ];
+export const JEANS_SIZES: ProductSize[] = [
+  'W26', 'W27', 'W28', 'W29', 'W30', 'W31', 'W32', 'W33', 'W34', 'W35', 'W36', 'W37', 'W38', 'W40', 'W42',
+];
+export const JEANS_SIZE_FILTERS: ProductSize[] = [
+  'W28 и менее',
+  'W29',
+  'W30',
+  'W31',
+  'W32',
+  'W33',
+  'W34',
+  'W36',
+  'W38 и более',
+];
 export const ALL_SIZES: ProductSize[] = CLOTHING_SIZES;
 
 export const DELIVERY_METHODS: { key: DeliveryMethod; label: string; note: string }[] = [

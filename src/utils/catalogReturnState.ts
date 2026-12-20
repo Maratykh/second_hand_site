@@ -9,7 +9,7 @@ export interface CatalogReturnSnapshot {
   category?: ProductCategory | 'all';
   categories?: ProductCategory[];
   subCategory?: string;
-  sizeMode?: 'clothing' | 'shoes';
+  sizeMode?: 'clothing' | 'shoes' | 'jeans';
   selectedSizes?: ProductSize[];
   minPrice?: string;
   maxPrice?: string;

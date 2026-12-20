@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Download, Upload, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { Product, ProductCategory, ProductSize, ProductStatus } from '../../types/store';
-import { CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, PRODUCT_CATEGORIES, resolveProductSubCategoryKey, SCHEMA_LIMITS, SHOE_SIZES } from '../../types/store';
+import { CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, JEANS_SIZES, PRODUCT_CATEGORIES, resolveProductSubCategoryKey, SCHEMA_LIMITS, SHOE_SIZES } from '../../types/store';
 import { downloadProductPhoto } from '../../utils/downloadImage';
 import { sanitizeImageUrl, sanitizeMeasurements, validateProductFormData } from '../../utils/storeLogic';
 
@@ -289,7 +289,16 @@ export const AdminProductFormModal: React.FC<AdminProductFormModalProps> = ({
           <div className="space-y-2">
             <span className="block text-xs font-medium text-zinc-300">Размеры *</span>
             <div className="flex flex-wrap gap-2">
-              {Array.from(new Set([...(category === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES), ...sizes])).map((s) => {
+              {Array.from(
+                new Set([
+                  ...(category === 'shoes'
+                    ? SHOE_SIZES
+                    : category === 'pants'
+                    ? [...JEANS_SIZES, ...CLOTHING_SIZES]
+                    : CLOTHING_SIZES),
+                  ...sizes,
+                ])
+              ).map((s) => {
                 const active = sizes.includes(s);
                 return (
                   <button

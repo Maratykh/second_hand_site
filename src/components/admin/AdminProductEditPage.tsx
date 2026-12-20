@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { ProductCategory, ProductSize, ProductStatus } from '../../types/store';
-import { CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, PRODUCT_CATEGORIES, resolveProductSubCategoryKey, SCHEMA_LIMITS, SHOE_SIZES } from '../../types/store';
+import { CATEGORY_SUBCATEGORIES, CLOTHING_SIZES, JEANS_SIZES, PRODUCT_CATEGORIES, resolveProductSubCategoryKey, SCHEMA_LIMITS, SHOE_SIZES } from '../../types/store';
 import { downloadProductPhoto } from '../../utils/downloadImage';
 import { sanitizeImageUrl, sanitizeMeasurements, validateProductFormData } from '../../utils/storeLogic';
 import type { AppRoute } from '../Header';
@@ -93,9 +93,11 @@ export const AdminProductEditPage: React.FC<AdminProductEditPageProps> = ({
     setCategory(nextCategory);
     setSubCategory('');
     if (isNew) {
-      if (nextCategory === 'shoes' && sizes.every((s) => CLOTHING_SIZES.includes(s))) {
+      if (nextCategory === 'shoes' && sizes.every((s) => CLOTHING_SIZES.includes(s) || JEANS_SIZES.includes(s))) {
         setSizes(['42']);
-      } else if (nextCategory !== 'shoes' && sizes.every((s) => SHOE_SIZES.includes(s))) {
+      } else if (nextCategory === 'pants' && sizes.every((s) => SHOE_SIZES.includes(s))) {
+        setSizes(['W32']);
+      } else if (nextCategory !== 'shoes' && nextCategory !== 'pants' && sizes.every((s) => SHOE_SIZES.includes(s) || JEANS_SIZES.includes(s))) {
         setSizes(['L']);
       }
     }
@@ -280,7 +282,12 @@ export const AdminProductEditPage: React.FC<AdminProductEditPageProps> = ({
     );
   }
 
-  const baseSizeOptions = category === 'shoes' ? SHOE_SIZES : CLOTHING_SIZES;
+  const baseSizeOptions =
+    category === 'shoes'
+      ? SHOE_SIZES
+      : category === 'pants'
+      ? [...JEANS_SIZES, ...CLOTHING_SIZES]
+      : CLOTHING_SIZES;
   const availableSizeOptions = Array.from(new Set([...baseSizeOptions, ...sizes]));
 
   return (

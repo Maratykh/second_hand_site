@@ -74,6 +74,10 @@ test('normalize helpers and master prompt cover all valid category keys', () => 
     'L-XL',
     'XL-XXL',
   ]);
+  assert.deepEqual(normalizeAiSizes('W 34 (пояс)', 'pants'), ['W34']);
+  assert.deepEqual(normalizeAiSizes(['32', 'w28'], 'pants'), ['W32', 'W28']);
+  assert.deepEqual(normalizeAiSizes(['M'], 'pants'), ['M']);
+  assert.ok(AI_DROP_MASTER_PROMPT.includes('W32'));
   for (const key of ['jackets', 'shirts', 'tshirts', 'hoodies', 'pants', 'shoes', 'accessories']) {
     assert.ok(AI_DROP_MASTER_PROMPT.includes(key));
   }
