@@ -1,11 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Check,
-  Copy,
   ExternalLink,
   Percent,
-  RotateCcw,
-  Save,
   Search,
   Tag,
   Trash2,
@@ -20,49 +16,27 @@ import {
   type ProductCategory,
   type SaleSettings,
 } from '../../types/store';
-import { copyTextQuietly, BYN_TO_RUB_RATE } from '../../utils/storeLogic';
 import { SafeImage } from '../SafeImage';
-
-function toLocalDatetimeInputValue(iso?: string): string {
-  if (!iso) return '';
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export const AdminSalesTab: React.FC = () => {
   const {
     adminProducts,
     saleSettings,
     updateSaleSettings,
-    resetSaleSettings,
     showToast,
   } = useStore();
 
-  const [titleInput, setTitleInput] = useState(saleSettings.title);
-  const [badgeInput, setBadgeInput] = useState(saleSettings.badgeText);
-  const [endsAtInput, setEndsAtInput] = useState(toLocalDatetimeInputValue(saleSettings.endsAt));
-  const [tiersInput, setTiersInput] = useState(saleSettings.priceTiers.join(', '));
   const [savingMeta, setSavingMeta] = useState(false);
 
-  // Picker state for adding items
+  // Picker state for adding items (default: oldest items first for clearance)
   const [pickerSearch, setPickerSearch] = useState('');
   const [pickerCategory, setPickerCategory] = useState<ProductCategory | 'all'>('all');
   const [pickerStock, setPickerStock] = useState<'in_stock' | 'all'>('in_stock');
+  const [pickerSort, setPickerSort] = useState<'oldest' | 'newest' | 'price-desc' | 'price-asc'>('oldest');
+  const [pickerLimit, setPickerLimit] = useState(80);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [customPriceInput, setCustomPriceInput] = useState('');
   const [busyItems, setBusyItems] = useState(false);
-  const [copiedPost, setCopiedPost] = useState(false);
-
-  // Sync local form inputs when server state changes (e.g. reset)
-  React.useEffect(() => {
-    setTitleInput(saleSettings.title);
-    setBadgeInput(saleSettings.badgeText);
-    setEndsAtInput(toLocalDatetimeInputValue(saleSettings.endsAt));
-    setTiersInput(saleSettings.priceTiers.join(', '));
-  }, [saleSettings.title, saleSettings.badgeText, saleSettings.endsAt, saleSettings.priceTiers]);
 
   const activeNow = isSaleActive(saleSettings);
   const expired = isSaleExpired(saleSettings);
@@ -99,20 +73,37 @@ export const AdminSalesTab: React.FC = () => {
       .sort((a, b) => a.price - b.price);
   }, [discountedRows]);
 
-  const pickerProducts = useMemo(() => {
+  const pickerAllFiltered = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();
-    return adminProducts
-      .filter((p) => {
-        if (pickerStock === 'in_stock' && !p.inStock) return false;
-        if (pickerCategory !== 'all' && p.category !== pickerCategory) return false;
-        if (q) {
-          const text = `${p.title} ${p.sizes.join(' ')} ${p.price} ${p.id}`.toLowerCase();
-          if (!text.includes(q)) return false;
-        }
-        return true;
-      })
-      .slice(0, 80);
-  }, [adminProducts, pickerSearch, pickerCategory, pickerStock]);
+    const list = adminProducts.filter((p) => {
+      if (pickerStock === 'in_stock' && !p.inStock) return false;
+      if (pickerCategory !== 'all' && p.category !== pickerCategory) return false;
+      if (q) {
+        const text = `${p.title} ${p.sizes.join(' ')} ${p.price} ${p.id}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+    if (pickerSort === 'oldest') {
+      return [...list].reverse();
+    }
+    if (pickerSort === 'price-desc') {
+      return [...list].sort((a, b) => b.price - a.price);
+    }
+    if (pickerSort === 'price-asc') {
+      return [...list].sort((a, b) => a.price - b.price);
+    }
+    return list;
+  }, [adminProducts, pickerSearch, pickerCategory, pickerStock, pickerSort]);
+
+  const pickerProducts = useMemo(
+    () => pickerAllFiltered.slice(0, pickerLimit),
+    [pickerAllFiltered, pickerLimit]
+  );
+
+  React.useEffect(() => {
+    setPickerLimit(80);
+  }, [pickerSearch, pickerCategory, pickerStock, pickerSort]);
 
   const saveTogglePatch = async (patch: Partial<SaleSettings>) => {
     setSavingMeta(true);
@@ -123,29 +114,6 @@ export const AdminSalesTab: React.FC = () => {
     } finally {
       setSavingMeta(false);
     }
-  };
-
-  const handleSaveMetaForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsedTiers = Array.from(
-      new Set(
-        tiersInput
-          .split(/[\s,;]+/)
-          .map((s) => Math.round(Number(s)))
-          .filter((n) => Number.isFinite(n) && n >= 1 && n <= 10000)
-      )
-    )
-      .sort((a, b) => a - b)
-      .slice(0, 20);
-
-    const endsAtIso = endsAtInput ? new Date(endsAtInput).toISOString() : '';
-
-    await saveTogglePatch({
-      title: titleInput.trim() || 'Распродажа архива',
-      badgeText: badgeInput.trim() || 'SALE',
-      endsAt: endsAtIso,
-      priceTiers: parsedTiers.length > 0 ? parsedTiers : [5, 10, 15, 20, 25, 30, 40],
-    });
   };
 
   const toggleSelect = (id: string) => {
@@ -247,44 +215,6 @@ export const AdminSalesTab: React.FC = () => {
     await saveTogglePatch({ items: nextItems });
   };
 
-  const telegramPostText = useMemo(() => {
-    const tiers = tierSummary.map((t) => t.price);
-    const bynLine = tiers.length > 0 ? tiers.join('/') : saleSettings.priceTiers.join('/');
-    const rubLine = (tiers.length > 0 ? tiers : saleSettings.priceTiers)
-      .map((t) => Math.round(t * BYN_TO_RUB_RATE))
-      .join('/');
-    const title = saleSettings.title.trim().toUpperCase() || 'РАСПРОДАЖА';
-    const totalInStock = discountedRows.filter((r) => r.product.inStock).length;
-    return [
-      title,
-      '',
-      `Цены: ${bynLine} BYN (${rubLine} RUB)`,
-      `Вещей в наличии: ${totalInStock} шт.`,
-      '',
-      'Все вещи с фильтрами по размеру и цене:',
-      'https://lavkazombie.by/catalog?sale=true',
-      '',
-      'По заказу пишите сюда -> @NikitaZombie',
-    ].join('\n');
-  }, [saleSettings.title, saleSettings.priceTiers, tierSummary, discountedRows]);
-
-  const handleCopyTelegramPost = () => {
-    copyTextQuietly(telegramPostText);
-    setCopiedPost(true);
-    showToast('Текст поста для Telegram скопирован');
-    window.setTimeout(() => setCopiedPost(false), 2000);
-  };
-
-  const handleResetAll = async () => {
-    if (!window.confirm('Полностью сбросить все настройки скидок и убрать товары из акции?')) return;
-    try {
-      await resetSaleSettings();
-      setSelectedIds([]);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Не удалось сбросить скидки');
-    }
-  };
-
   const visibilityToggles: Array<{
     key: 'showInCatalog' | 'showDiscountFilter' | 'showPriceChips' | 'showInPromoBar' | 'showNavLink';
     label: string;
@@ -375,8 +305,8 @@ export const AdminSalesTab: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Column 1: Visibility Toggles & Metadata */}
-        <div className="lg:col-span-5 space-y-6">
+        {/* Column 1: Visibility Toggles */}
+        <div className="lg:col-span-4 space-y-6">
           <div className="bg-[#111114] border border-zinc-800 p-5 sm:p-6 space-y-4">
             <h3 className="font-display text-lg font-bold text-white uppercase border-b border-zinc-800 pb-2.5">
               Где показывать на сайте
@@ -403,121 +333,10 @@ export const AdminSalesTab: React.FC = () => {
               ))}
             </div>
           </div>
-
-          <form
-            onSubmit={handleSaveMetaForm}
-            className="bg-[#111114] border border-zinc-800 p-5 sm:p-6 space-y-4"
-          >
-            <h3 className="font-display text-lg font-bold text-white uppercase border-b border-zinc-800 pb-2.5">
-              Параметры акции
-            </h3>
-
-            <div className="space-y-1.5">
-              <label htmlFor="sale-title" className="block text-xs text-zinc-400">
-                Название распродажи
-              </label>
-              <input
-                id="sale-title"
-                type="text"
-                maxLength={120}
-                value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
-                placeholder="Последний день распродажи"
-                className="w-full px-3 py-2 bg-[#09090B] border border-zinc-800 text-xs text-white focus:outline-none focus:border-[#A3E635]"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label htmlFor="sale-badge" className="block text-xs text-zinc-400">
-                  Текст бейджа
-                </label>
-                <input
-                  id="sale-badge"
-                  type="text"
-                  maxLength={24}
-                  value={badgeInput}
-                  onChange={(e) => setBadgeInput(e.target.value)}
-                  placeholder="SALE (или авто -XX%)"
-                  className="w-full px-3 py-2 bg-[#09090B] border border-zinc-800 text-xs text-white focus:outline-none focus:border-[#A3E635]"
-                />
-                <p className="text-[10px] text-zinc-500">
-                  Если оставить «SALE», на карточке покажется процент (-30%).
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="sale-ends-at" className="block text-xs text-zinc-400">
-                  Авто-выключение (необяз.)
-                </label>
-                <input
-                  id="sale-ends-at"
-                  type="datetime-local"
-                  value={endsAtInput}
-                  onChange={(e) => setEndsAtInput(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#09090B] border border-zinc-800 text-xs text-white focus:outline-none focus:border-[#A3E635]"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="sale-tiers" className="block text-xs text-zinc-400">
-                Быстрые фикс-цены (BYN, через запятую)
-              </label>
-              <input
-                id="sale-tiers"
-                type="text"
-                value={tiersInput}
-                onChange={(e) => setTiersInput(e.target.value)}
-                placeholder="5, 10, 15, 20, 25, 30, 40"
-                className="w-full px-3 py-2 bg-[#09090B] border border-zinc-800 text-xs font-mono text-white focus:outline-none focus:border-[#A3E635]"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={savingMeta}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#A3E635] text-[#09090B] text-xs font-bold uppercase tracking-wider hover:bg-lime-300 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Сохранить параметры</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleResetAll()}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-[#18181B] border border-zinc-700 hover:border-red-500/60 text-xs text-zinc-300 hover:text-red-300 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Сбросить всё</span>
-              </button>
-            </div>
-          </form>
-
-          {/* Telegram Post Generator */}
-          <div className="bg-[#111114] border border-zinc-800 p-5 sm:p-6 space-y-3">
-            <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
-              <h3 className="font-display text-lg font-bold text-white uppercase">
-                Текст поста для Telegram
-              </h3>
-              <button
-                type="button"
-                onClick={handleCopyTelegramPost}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#A3E635] text-[#09090B] text-[11px] font-bold uppercase cursor-pointer hover:bg-lime-300 transition-colors"
-              >
-                {copiedPost ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedPost ? 'Скопировано' : 'Копировать'}</span>
-              </button>
-            </div>
-            <pre className="p-3 bg-[#09090B] border border-zinc-800/80 text-[11px] font-mono text-zinc-300 whitespace-pre-wrap leading-relaxed">
-              {telegramPostText}
-            </pre>
-          </div>
         </div>
 
         {/* Column 2: Add Items & Active Discount List */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-8 space-y-6">
           {/* Bulk Picker */}
           <div className="bg-[#111114] border border-zinc-800 p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
@@ -551,6 +370,19 @@ export const AdminSalesTab: React.FC = () => {
                     {c.label}
                   </option>
                 ))}
+              </select>
+              <select
+                value={pickerSort}
+                onChange={(e) =>
+                  setPickerSort(e.target.value as 'oldest' | 'newest' | 'price-desc' | 'price-asc')
+                }
+                aria-label="Сортировка товаров"
+                className="px-3 py-2 bg-[#09090B] border border-zinc-800 text-xs text-zinc-200 focus:outline-none focus:border-[#A3E635]"
+              >
+                <option value="oldest">Сначала старые</option>
+                <option value="newest">Сначала новые</option>
+                <option value="price-desc">Дороже</option>
+                <option value="price-asc">Дешевле</option>
               </select>
               <select
                 value={pickerStock}
@@ -620,13 +452,13 @@ export const AdminSalesTab: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
               <button
                 type="button"
                 onClick={toggleSelectAllVisible}
                 className="text-zinc-300 hover:text-[#A3E635] underline underline-offset-2 cursor-pointer"
               >
-                Выбрать / снять все показанные ({pickerProducts.length})
+                Выбрать / снять все показанные ({pickerProducts.length} из {pickerAllFiltered.length})
               </button>
               {selectedIds.length > 0 && (
                 <button
@@ -692,6 +524,25 @@ export const AdminSalesTab: React.FC = () => {
                 })
               )}
             </div>
+
+            {pickerAllFiltered.length > pickerProducts.length && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPickerLimit((n) => n + 100)}
+                  className="px-3.5 py-2 bg-[#18181B] border border-zinc-700 hover:border-[#A3E635] text-xs font-mono text-zinc-200 cursor-pointer transition-colors"
+                >
+                  Показать ещё 100 (осталось {pickerAllFiltered.length - pickerProducts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickerLimit(pickerAllFiltered.length)}
+                  className="px-3.5 py-2 bg-[#09090B] border border-zinc-800 hover:border-zinc-600 text-xs font-mono text-zinc-400 hover:text-white cursor-pointer transition-colors"
+                >
+                  Показать все ({pickerAllFiltered.length})
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Discounted Items List */}
