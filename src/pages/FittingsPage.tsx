@@ -25,6 +25,8 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
     setFittingNote,
     clearFittings,
     currency,
+    saleSettings,
+    saleActive,
     trackAnalyticsEvent,
   } = useStore();
 
@@ -164,10 +166,18 @@ export const FittingsPage: React.FC<FittingsPageProps> = ({ onNavigate }) => {
                         {product.title.trim() || 'Винтажная позиция'}
                       </a>
 
-                      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                         <span className="font-mono tabular-nums text-base font-semibold text-[#A3E635]">
                           {formatPrice(product.price, currency)}
                         </span>
+                        {saleActive &&
+                          saleSettings.showInCatalog &&
+                          typeof product.originalPrice === 'number' &&
+                          product.originalPrice > product.price && (
+                            <span className="font-mono tabular-nums text-xs text-zinc-500 line-through">
+                              {formatPrice(product.originalPrice, currency)}
+                            </span>
+                          )}
                         <span className="font-mono text-xs text-zinc-400">
                           Размер: {product.sizes.join(' / ')}
                         </span>

@@ -19,6 +19,7 @@ interface CatalogPageProps {
   initialCategory?: string;
   initialSearch?: string;
   initialInStock?: boolean;
+  initialSaleOnly?: boolean;
   onNavigate: (route: AppRoute) => void;
 }
 
@@ -26,9 +27,12 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   initialCategory,
   initialSearch = '',
   initialInStock,
+  initialSaleOnly = false,
   onNavigate,
 }) => {
-  const { products, productsLoading, fittingIds, fittingNotes, isAdmin, currency, customSortOrder, saveCatalogOrder, trackAnalyticsEvent } = useStore();
+  const { products, productsLoading, fittingIds, fittingNotes, isAdmin, currency, customSortOrder, saveCatalogOrder, saleSettings, saleActive, trackAnalyticsEvent } = useStore();
+  const [saleOnly, setSaleOnly] = useState<boolean>(Boolean(initialSaleOnly && saleActive));
+  const [selectedSaleTier, setSelectedSaleTier] = useState<number | null>(null);
 
   const validInitialCat: ProductCategory | 'all' = PRODUCT_CATEGORIES.some(
     (c) => c.key === initialCategory
@@ -353,6 +357,16 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       result = result.filter((p) => !p.inStock);
     }
 
+    // Active sale filter (only when sale is active)
+    if (saleActive && saleOnly) {
+      result = result.filter(
+        (p) => typeof p.originalPrice === 'number' && p.originalPrice > p.price
+      );
+      if (selectedSaleTier !== null) {
+        result = result.filter((p) => Math.round(p.price) === selectedSaleTier);
+      }
+    }
+
     // Search (title, description, era, sizes) - multi-word match
     const q = search.trim().toLowerCase();
     if (q) {
@@ -371,7 +385,31 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     }
 
     return result;
-  }, [products, selectedCategories, singleCategory, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, search, sort, currency]);
+  }, [products, selectedCategories, singleCategory, subCategory, selectedSizes, minPrice, maxPrice, effectiveStockFilter, saleActive, saleOnly, selectedSaleTier, search, sort, currency]);
+
+  const saleItemsCount = useMemo(
+    () =>
+      saleActive
+        ? products.filter(
+            (p) => p.inStock && typeof p.originalPrice === 'number' && p.originalPrice > p.price
+          ).length
+        : 0,
+    [products, saleActive]
+  );
+
+  const activeSaleTierCounts = useMemo(() => {
+    if (!saleActive) return [] as Array<{ price: number; count: number }>;
+    const counts = new Map<number, number>();
+    for (const p of products) {
+      if (!p.inStock) continue;
+      if (typeof p.originalPrice !== 'number' || p.originalPrice <= p.price) continue;
+      const tier = Math.round(p.price);
+      counts.set(tier, (counts.get(tier) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([price, count]) => ({ price, count }))
+      .sort((a, b) => a.price - b.price);
+  }, [products, saleActive]);
 
   // Reset pagination limit only when filters change after initial mount
   React.useEffect(() => {
@@ -536,6 +574,23 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                 </button>
               );
             })}
+            {saleActive && saleSettings.showDiscountFilter && saleItemsCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={saleOnly}
+                onClick={() => {
+                  setSaleOnly((prev) => !prev);
+                  setSelectedSaleTier(null);
+                }}
+                className={`px-3 sm:px-3.5 py-2 text-xs font-bold uppercase transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                  saleOnly
+                    ? 'bg-[#A3E635] border-[#A3E635] text-[#09090B]'
+                    : 'bg-[#A3E635]/10 border-[#A3E635]/50 text-[#A3E635] hover:bg-[#A3E635]/20'
+                }`}
+              >
+                {saleSettings.badgeText || 'SALE'} ({saleItemsCount})
+              </button>
+            )}
           </div>
 
           {/* Admin-only Stock Filter Pills on Desktop */}
@@ -579,6 +634,45 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             </div>
           )}
         </div>
+
+        {/* Sale Price Tier Chips (shown only when sale is active, filter is on, and showPriceChips is enabled) */}
+        {saleActive && saleOnly && saleSettings.showPriceChips && activeSaleTierCounts.length > 0 && (
+          <div className="pt-2.5 md:pt-3.5 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0 md:flex-wrap">
+            <span className="hidden sm:flex text-[11px] font-mono uppercase tracking-wider text-zinc-400 shrink-0 items-center gap-1.5 mr-1">
+              <span>Фикс-цены:</span>
+            </span>
+            <div className="flex items-center gap-1.5 flex-nowrap md:flex-wrap">
+              <button
+                type="button"
+                onClick={() => setSelectedSaleTier(null)}
+                className={`px-3 py-1.5 text-xs font-mono font-medium whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                  selectedSaleTier === null
+                    ? 'bg-[#A3E635] border-[#A3E635] text-[#09090B] font-bold'
+                    : 'bg-[#18181B] border-zinc-800 text-zinc-300 hover:text-white'
+                }`}
+              >
+                Все ({saleItemsCount})
+              </button>
+              {activeSaleTierCounts.map((tier) => {
+                const isSelected = selectedSaleTier === tier.price;
+                return (
+                  <button
+                    key={tier.price}
+                    type="button"
+                    onClick={() => setSelectedSaleTier((prev) => (prev === tier.price ? null : tier.price))}
+                    className={`px-3 py-1.5 text-xs font-mono font-medium whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                      isSelected
+                        ? 'bg-[#A3E635] border-[#A3E635] text-[#09090B] font-bold'
+                        : 'bg-[#18181B] border-zinc-800 text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {formatPrice(tier.price, currency)} ({tier.count})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Dynamic Sub-tabs Row (Подвкладка: horizontal swipe on mobile) */}
         {activeCategorySubTabs.length > 0 && (
@@ -1161,6 +1255,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
                 product={product}
                 index={idx}
                 compactMobile
+                forceShowSale={saleOnly}
                 onSelect={handleSelectProduct}
                 reorderProps={
                   isAdmin && reorderMode && canReorder

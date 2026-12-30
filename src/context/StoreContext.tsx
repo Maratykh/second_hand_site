@@ -12,8 +12,14 @@ import type {
   ProductMeasurements,
   ProductSize,
   ProductStatus,
+  SaleSettings,
 } from '../types/store';
-import { SCHEMA_LIMITS } from '../types/store';
+import {
+  DEFAULT_SALE_SETTINGS,
+  formatSaleBadge,
+  isSaleActive,
+  SCHEMA_LIMITS,
+} from '../types/store';
 import {
   addToCartList,
   buildDraftProductFromVkItem,
@@ -95,6 +101,7 @@ interface CatalogStatePayload {
   customSortOrder?: string[];
   heroSettings?: Partial<HeroSettings>;
   promoSettings?: Partial<PromoBannerSettings>;
+  saleSettings?: Partial<SaleSettings>;
 }
 
 interface CatalogSnapshotResponse {
@@ -187,6 +194,12 @@ interface StoreContextValue {
   promoSettings: PromoBannerSettings;
   updatePromoSettings: (settings: Partial<PromoBannerSettings>) => Promise<void>;
   resetPromoSettings: () => Promise<void>;
+
+  // Sale / Discounts Configuration
+  saleSettings: SaleSettings;
+  saleActive: boolean;
+  updateSaleSettings: (settings: Partial<SaleSettings>) => Promise<void>;
+  resetSaleSettings: () => Promise<void>;
 
   // Admin Stock Maintenance
   resetAllStockOverrides: () => Promise<void>;
@@ -299,6 +312,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [feedItemsMap, setFeedItemsMap] = useState<Record<string, FeedProductEntry>>({});
   const [heroSettings, setHeroSettings] = useState<HeroSettings>(DEFAULT_HERO_SETTINGS);
   const [promoSettings, setPromoSettings] = useState<PromoBannerSettings>(DEFAULT_PROMO_SETTINGS);
+  const [saleSettings, setSaleSettings] = useState<SaleSettings>(DEFAULT_SALE_SETTINGS);
   const [interestStats, setInterestStats] = useState<
     Record<string, { fittings: number; wishlist: number }>
   >({});
@@ -345,6 +359,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       if (state.promoSettings) {
         setPromoSettings({ ...DEFAULT_PROMO_SETTINGS, ...state.promoSettings });
+      }
+      if (state.saleSettings) {
+        setSaleSettings({
+          ...DEFAULT_SALE_SETTINGS,
+          ...state.saleSettings,
+          priceTiers:
+            Array.isArray(state.saleSettings.priceTiers) && state.saleSettings.priceTiers.length > 0
+              ? state.saleSettings.priceTiers
+              : [...DEFAULT_SALE_SETTINGS.priceTiers],
+          items:
+            state.saleSettings.items && typeof state.saleSettings.items === 'object'
+              ? state.saleSettings.items
+              : {},
+        });
       }
     }
     if (feedRaw !== undefined) {
@@ -593,11 +621,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [mergeCatalogProducts, publishedFeedProducts, asyncSeedProducts]
   );
 
-  // Regular visitors cannot view sold items anywhere in catalog, search, or lists
-  const products = useMemo(
-    () => (isAdmin ? allPublishedProducts : allPublishedProducts.filter((p) => p.inStock)),
-    [isAdmin, allPublishedProducts]
-  );
+  const saleActive = useMemo(() => isSaleActive(saleSettings), [saleSettings]);
+
+  // Regular visitors cannot view sold items anywhere in catalog, search, or lists.
+  // Apply active sale pricing strictly to the public storefront list so admin base prices stay intact.
+  const products = useMemo(() => {
+    const visible = isAdmin ? allPublishedProducts : allPublishedProducts.filter((p) => p.inStock);
+    if (!saleActive) return visible;
+    const saleItems = saleSettings.items || {};
+    return visible.map((p) => {
+      const salePrice = saleItems[p.id];
+      if (
+        typeof salePrice === 'number' &&
+        Number.isFinite(salePrice) &&
+        salePrice > 0 &&
+        salePrice < p.price
+      ) {
+        return {
+          ...p,
+          price: salePrice,
+          originalPrice: p.price,
+          saleBadge: formatSaleBadge(p.price, salePrice, saleSettings.badgeText),
+        };
+      }
+      return p;
+    });
+  }, [isAdmin, allPublishedProducts, saleActive, saleSettings.items, saleSettings.badgeText]);
 
   const getSoldProductMeta = useCallback(
     (productId: string): { category: ProductCategory } | null => {
@@ -1093,6 +1142,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast('Промо-строка сброшена по умолчанию');
   }, [postAdminJson, applyServerState, showToast]);
 
+  const updateSaleSettings = useCallback(
+    async (settings: Partial<SaleSettings>) => {
+      const payload = await postAdminJson<{ state: CatalogStatePayload }>('/api/admin/sale', {
+        patch: settings,
+      });
+      applyServerState(payload.state);
+      showToast('Настройки скидок сохранены');
+    },
+    [postAdminJson, applyServerState, showToast]
+  );
+
+  const resetSaleSettings = useCallback(async () => {
+    const payload = await postAdminJson<{ state: CatalogStatePayload }>('/api/admin/sale-reset', {});
+    applyServerState(payload.state);
+    showToast('Скидки полностью сброшены');
+  }, [postAdminJson, applyServerState, showToast]);
+
   const saveCatalogOrder = useCallback(
     async (orderIds: string[]) => {
       setCustomSortOrder(orderIds);
@@ -1224,6 +1290,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     promoSettings,
     updatePromoSettings,
     resetPromoSettings,
+    saleSettings,
+    saleActive,
+    updateSaleSettings,
+    resetSaleSettings,
     resetAllStockOverrides,
     customSortOrder,
     saveCatalogOrder,

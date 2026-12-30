@@ -45,6 +45,8 @@ export interface Product {
   title: string;
   description: string;
   price: number;
+  originalPrice?: number;
+  saleBadge?: string;
   currency: 'BYN';
   category: ProductCategory;
   subCategory?: string;
@@ -121,6 +123,55 @@ export const DEFAULT_PROMO_SETTINGS: PromoBannerSettings = {
   linkText: 'Смотреть каталог →',
   linkUrl: '#/catalog',
 };
+
+export interface SaleSettings {
+  enabled: boolean;
+  title: string;
+  badgeText: string;
+  showInCatalog: boolean;
+  showDiscountFilter: boolean;
+  showPriceChips: boolean;
+  showInPromoBar: boolean;
+  showNavLink: boolean;
+  endsAt?: string;
+  priceTiers: number[];
+  items: Record<string, number>;
+}
+
+export const DEFAULT_SALE_SETTINGS: SaleSettings = {
+  enabled: false,
+  title: 'Распродажа архива',
+  badgeText: 'SALE',
+  showInCatalog: false,
+  showDiscountFilter: false,
+  showPriceChips: false,
+  showInPromoBar: false,
+  showNavLink: false,
+  endsAt: '',
+  priceTiers: [5, 10, 15, 20, 25, 30, 40],
+  items: {},
+};
+
+export function isSaleExpired(sale?: SaleSettings | null, nowMs = Date.now()): boolean {
+  if (!sale?.endsAt) return false;
+  const endMs = Date.parse(sale.endsAt);
+  return Number.isFinite(endMs) && endMs <= nowMs;
+}
+
+export function isSaleActive(sale?: SaleSettings | null, nowMs = Date.now()): boolean {
+  if (!sale?.enabled) return false;
+  return !isSaleExpired(sale, nowMs);
+}
+
+export function formatSaleBadge(basePrice: number, salePrice: number, customBadge?: string): string {
+  const custom = String(customBadge || '').trim();
+  if (custom && custom.toUpperCase() !== 'SALE') return custom;
+  if (basePrice > 0 && salePrice < basePrice) {
+    const pct = Math.round((1 - salePrice / basePrice) * 100);
+    if (pct >= 5) return `-${pct}%`;
+  }
+  return custom || 'SALE';
+}
 
 export const BRAND_INFO = {
   name: 'Лавка Зомби',

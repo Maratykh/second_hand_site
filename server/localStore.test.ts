@@ -138,6 +138,39 @@ test('recordView tracks cookie-free site and product views without storing perso
   }
 });
 
+test('saleSettings defaults to completely disabled and sanitizes tiers and item prices', async () => {
+  const dir = makeTempStorage();
+  try {
+    const store = createLocalStore(dir);
+    const initial = store.getSnapshot().state.saleSettings;
+    assert.equal(initial.enabled, false);
+    assert.equal(initial.showInCatalog, false);
+    assert.equal(initial.showDiscountFilter, false);
+    assert.equal(initial.showPriceChips, false);
+    assert.equal(initial.showInPromoBar, false);
+    assert.equal(initial.showNavLink, false);
+    assert.deepEqual(initial.items, {});
+
+    const updated = await store.updateSaleSettings({
+      enabled: true,
+      title: 'Последний день распродажи',
+      showInCatalog: true,
+      priceTiers: [40, 10, 5, -1, 10, 20],
+      items: { 'vk-100': 20, 'bad id!': 5, 'vk-200': -10, 'vk-300': 15 },
+    });
+    assert.equal(updated.state.saleSettings.enabled, true);
+    assert.equal(updated.state.saleSettings.showInCatalog, true);
+    assert.deepEqual(updated.state.saleSettings.priceTiers, [5, 10, 20, 40]);
+    assert.deepEqual(updated.state.saleSettings.items, { 'vk-100': 20, 'vk-300': 15 });
+
+    const reset = await store.resetSaleSettings();
+    assert.equal(reset.state.saleSettings.enabled, false);
+    assert.deepEqual(reset.state.saleSettings.items, {});
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('setCatalogOrder and updateHeroSettings persist gallery photos and custom order', async () => {
   const dir = makeTempStorage();
   try {

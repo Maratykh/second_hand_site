@@ -688,6 +688,25 @@ async function createServer() {
       .catch(() => res.status(500).json({ error: 'Reset failed' }));
   });
 
+  app.post('/api/admin/sale', requireAdmin, (req, res) => {
+    const { patch } = (req.body || {}) as { patch?: Record<string, unknown> };
+    if (!patch || typeof patch !== 'object') {
+      res.status(400).json({ error: 'Invalid sale payload' });
+      return;
+    }
+    store
+      .updateSaleSettings(patch)
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Save failed' }));
+  });
+
+  app.post('/api/admin/sale-reset', requireAdmin, (_req, res) => {
+    store
+      .resetSaleSettings()
+      .then((result) => res.json(result))
+      .catch(() => res.status(500).json({ error: 'Reset failed' }));
+  });
+
   app.post('/api/admin/import-drafts', requireAdmin, (req, res) => {
     const { drafts } = (req.body || {}) as {
       drafts?: Array<{ id: string; product: Omit<LocalProduct, 'id'> }>;

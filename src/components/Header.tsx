@@ -6,7 +6,7 @@ import { buildCartOrderMessage, buildCartOrderTelegramUrl, copyTextQuietly } fro
 
 export type AppRoute =
   | { page: 'home' }
-  | { page: 'catalog'; category?: string; search?: string; inStock?: boolean }
+  | { page: 'catalog'; category?: string; search?: string; inStock?: boolean; sale?: boolean }
   | { page: 'product'; productId: string }
   | { page: 'find-us' }
   | { page: 'cart' }
@@ -21,7 +21,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
-  const { validFittingCount, fittingIds, fittingNotes, products, currency, isAdmin, promoSettings, trackAnalyticsEvent } = useStore();
+  const { validFittingCount, fittingIds, fittingNotes, products, currency, isAdmin, promoSettings, saleSettings, saleActive, trackAnalyticsEvent } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [headerSearch, setHeaderSearch] = useState('');
 
@@ -42,9 +42,15 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
     [inStockCartProducts, currency, fittingNotes]
   );
 
+  const showSaleNav = saleActive && saleSettings.showNavLink;
+  const showSalePromo = saleActive && saleSettings.showInPromoBar;
+
   const navItems: Array<{ label: string; route: AppRoute; key: string; matchKeys?: AppRoute['page'][]; href: string }> = [
     { label: 'ГЛАВНАЯ', route: { page: 'home' }, key: 'home', href: '/' },
     { label: 'КАТАЛОГ', route: { page: 'catalog' }, key: 'catalog', href: '/catalog' },
+    ...(showSaleNav
+      ? [{ label: 'СКИДКИ', route: { page: 'catalog', sale: true } as AppRoute, key: 'sale', href: '/catalog?sale=true' }]
+      : []),
     { label: 'КАК НАС НАЙТИ?', route: { page: 'find-us' }, key: 'find-us', href: '/find-us' },
     {
       label: validFittingCount > 0 ? `КОРЗИНА (${validFittingCount})` : 'КОРЗИНА',
@@ -77,7 +83,26 @@ export const Header: React.FC<HeaderProps> = ({ currentPage, onNavigate }) => {
   return (
     <header className="sticky top-0 z-40 bg-[#09090B]/95 backdrop-blur-md border-b border-zinc-800/80">
       {/* Top Announcement / Promo Bar */}
-      {promoSettings?.enabled && promoSettings.text && (
+      {showSalePromo ? (
+        <aside
+          aria-label="Актуальная распродажа"
+          className="bg-[#A3E635] text-[#09090B] px-2.5 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold tracking-wide flex items-center justify-center gap-1.5 sm:gap-2 border-b border-lime-400/80 transition-all select-none shadow-sm overflow-hidden"
+        >
+          <span className="bg-[#09090B] text-[#A3E635] text-[9px] sm:text-[10px] font-mono uppercase px-1.5 sm:px-2 py-0.5 font-bold tracking-wider shrink-0">
+            {saleSettings.badgeText || 'SALE'}
+          </span>
+          <span className="truncate min-w-0 sm:max-w-none text-center">
+            {saleSettings.title || 'Распродажа архива'}
+          </span>
+          <button
+            type="button"
+            onClick={() => handleLinkClick({ page: 'catalog', sale: true })}
+            className="hidden sm:inline-flex items-center gap-1 underline underline-offset-2 hover:opacity-85 font-bold ml-1 cursor-pointer shrink-0"
+          >
+            <span>Смотреть скидки →</span>
+          </button>
+        </aside>
+      ) : promoSettings?.enabled && promoSettings.text && (
         <aside
           aria-label="Актуальный анонс или акция"
           className="bg-[#A3E635] text-[#09090B] px-2.5 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold tracking-wide flex items-center justify-center gap-1.5 sm:gap-2 border-b border-lime-400/80 transition-all select-none shadow-sm overflow-hidden"

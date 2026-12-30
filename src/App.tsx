@@ -28,6 +28,7 @@ function parseUrlStringToRoute(rawUrl: string): AppRoute {
       category: params.get('category') || undefined,
       search: params.get('search') || undefined,
       inStock: inStockParam !== null ? inStockParam === 'true' : undefined,
+      sale: params.get('sale') === 'true' ? true : undefined,
     };
   }
   if (first === 'product' && second) {
@@ -61,6 +62,7 @@ function routeToPath(route: AppRoute): string {
       if (route.category) params.set('category', route.category);
       if (route.search) params.set('search', route.search);
       if (route.inStock !== undefined) params.set('inStock', String(route.inStock));
+      if (route.sale) params.set('sale', 'true');
       const qs = params.toString();
       return qs ? `/catalog?${qs}` : '/catalog';
     }
@@ -185,10 +187,11 @@ const AppShell: React.FC = () => {
         {route.page === 'home' && <HomePage onNavigate={navigate} />}
         {route.page === 'catalog' && (
           <CatalogPage
-            key={`${route.category || 'all'}-${route.search || ''}-${route.inStock}`}
+            key={`${route.category || 'all'}-${route.search || ''}-${route.inStock}-${route.sale ? 'sale' : ''}`}
             initialCategory={route.category}
             initialSearch={route.search}
             initialInStock={route.inStock}
+            initialSaleOnly={route.sale}
             onNavigate={navigate}
           />
         )}

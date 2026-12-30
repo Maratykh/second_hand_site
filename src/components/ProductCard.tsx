@@ -32,6 +32,7 @@ interface ProductCardProps {
   onSelect: (productId: string) => void;
   index?: number;
   compactMobile?: boolean;
+  forceShowSale?: boolean;
   reorderProps?: ProductCardReorderProps;
 }
 
@@ -40,6 +41,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onSelect,
   index = 0,
   compactMobile = false,
+  forceShowSale = false,
   reorderProps,
 }) => {
   const {
@@ -49,8 +51,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setProductInStock,
     deleteProduct,
     currency,
+    saleSettings,
+    saleActive,
     trackAnalyticsEvent,
   } = useStore();
+
+  const hasSaleDiscount =
+    saleActive &&
+    (saleSettings.showInCatalog || forceShowSale) &&
+    typeof product.originalPrice === 'number' &&
+    product.originalPrice > product.price;
 
   const isInCart = fittingIds.includes(product.id);
   const displayTitle = product.title.trim() || 'Винтажная позиция';
@@ -159,7 +169,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               fallbackLabel={displayTitle}
             />
 
-            <div className="absolute top-1.5 left-1.5 sm:top-3 sm:left-3 z-10">
+            <div className="absolute top-1.5 left-1.5 sm:top-3 sm:left-3 z-10 flex flex-col items-start gap-1">
               {product.inStock ? (
                 <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase bg-[#09090B]/90 text-[#A3E635] border border-[#A3E635]/40 backdrop-blur-xs">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#A3E635]" />
@@ -168,6 +178,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               ) : (
                 <span className="inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-[9px] sm:text-[11px] font-mono font-bold uppercase bg-zinc-900/95 text-zinc-400 border border-zinc-700 backdrop-blur-xs line-through">
                   Продано
+                </span>
+              )}
+              {hasSaleDiscount && (
+                <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[11px] font-mono font-bold uppercase bg-[#A3E635] text-[#09090B] shadow-sm">
+                  {product.saleBadge || 'SALE'}
                 </span>
               )}
             </div>
@@ -218,9 +233,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {compactMobile ? (
               <div className="sm:hidden space-y-1.5 min-w-0">
                 <div className="flex items-baseline justify-between gap-1 min-w-0">
-                  <span className="font-mono tabular-nums text-[11px] font-bold text-[#A3E635] truncate">
-                    {formatPrice(product.price, currency)}
-                  </span>
+                  <div className="flex items-baseline gap-1 min-w-0 truncate">
+                    <span className="font-mono tabular-nums text-[11px] font-bold text-[#A3E635] truncate">
+                      {formatPrice(product.price, currency)}
+                    </span>
+                    {hasSaleDiscount && product.originalPrice && (
+                      <span className="font-mono tabular-nums text-[9px] text-zinc-500 line-through shrink-0">
+                        {formatPrice(product.originalPrice, currency)}
+                      </span>
+                    )}
+                  </div>
                   <span className="font-mono text-[9px] text-zinc-400 truncate shrink-0 max-w-[44%]">
                     {product.sizes[0] || 'OS'}
                   </span>
@@ -242,9 +264,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             ) : (
               <div className="sm:hidden flex items-center justify-between gap-1.5 min-w-0">
                 <div className="min-w-0">
-                  <span className="font-mono tabular-nums text-sm font-bold text-[#A3E635] block leading-tight truncate">
-                    {formatPrice(product.price, currency)}
-                  </span>
+                  <div className="flex items-baseline gap-1.5 min-w-0">
+                    <span className="font-mono tabular-nums text-sm font-bold text-[#A3E635] leading-tight truncate">
+                      {formatPrice(product.price, currency)}
+                    </span>
+                    {hasSaleDiscount && product.originalPrice && (
+                      <span className="font-mono tabular-nums text-[10px] text-zinc-500 line-through shrink-0">
+                        {formatPrice(product.originalPrice, currency)}
+                      </span>
+                    )}
+                  </div>
                   <span className="font-mono text-[10px] text-zinc-400 truncate block mt-0.5">
                     {product.sizes[0] || 'ONE SIZE'}
                     {product.category === 'shoes' && !(product.sizes[0] || '').includes('EU') ? ' EU' : ''}
@@ -268,9 +297,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
             {/* Desktop Price + Size Row */}
             <div className="hidden sm:flex items-center justify-between gap-1.5 min-w-0">
-              <span className="font-mono tabular-nums text-lg font-bold text-[#A3E635] leading-tight">
-                {formatPrice(product.price, currency)}
-              </span>
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="font-mono tabular-nums text-lg font-bold text-[#A3E635] leading-tight">
+                  {formatPrice(product.price, currency)}
+                </span>
+                {hasSaleDiscount && product.originalPrice && (
+                  <span className="font-mono tabular-nums text-xs text-zinc-500 line-through">
+                    {formatPrice(product.originalPrice, currency)}
+                  </span>
+                )}
+              </div>
               <span className="font-mono text-xs text-zinc-400 truncate">
                 {product.sizes.join(' / ')}
                 {product.category === 'shoes' && !product.sizes.join(' ').includes('EU') ? ' EU' : ''}

@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Tag,
   Trash2,
   TrendingUp,
   Upload,
@@ -40,10 +41,11 @@ import { SafeImage } from '../components/SafeImage';
 import { AdminProductFormModal } from '../components/admin/AdminProductFormModal';
 import { AdminProductEditPage } from '../components/admin/AdminProductEditPage';
 import { AdminAiImportModal } from '../components/admin/AdminAiImportModal';
+import { AdminSalesTab } from '../components/admin/AdminSalesTab';
 import { getLockoutStatus } from '../utils/adminAuth';
 import type { AppRoute } from '../components/Header';
 
-type AdminTab = 'inventory' | 'analytics' | 'hero' | 'settings';
+type AdminTab = 'inventory' | 'analytics' | 'sales' | 'hero' | 'settings';
 type StockFilter = 'all' | 'in_stock' | 'sold';
 
 interface AdminPageProps {
@@ -73,6 +75,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
     interestStats,
     analyticsStats,
     refreshAnalytics,
+    saleSettings,
+    saleActive,
   } = useStore();
 
   // Login form states
@@ -676,6 +680,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-white uppercase mt-2">
             {activeTab === 'inventory' && 'Инвентарь и склад'}
             {activeTab === 'analytics' && 'Аналитика и спрос'}
+            {activeTab === 'sales' && 'Скидки и распродажа'}
             {activeTab === 'hero' && 'Афиша, Главная & Промо-строка'}
             {activeTab === 'settings' && 'Безопасность и бэкап'}
           </h1>
@@ -715,6 +720,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
             >
               <BarChart2 className="w-3.5 h-3.5" />
               <span>Аналитика</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'sales'}
+              onClick={() => setActiveTab('sales')}
+              className={`px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                activeTab === 'sales'
+                  ? 'bg-[#A3E635] text-[#09090B]'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>
+                Скидки
+                {Object.keys(saleSettings.items || {}).length > 0
+                  ? ` (${Object.keys(saleSettings.items || {}).length})`
+                  : ''}
+              </span>
+              {saleActive && (
+                <span className="w-1.5 h-1.5 rounded-full bg-current opacity-80" aria-hidden="true" />
+              )}
             </button>
 
             <button
@@ -2024,6 +2052,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ editProductId, onNavigate 
           </div>
         </div>
       )}
+
+      {/* TAB 3: SALES & DISCOUNTS */}
+      {activeTab === 'sales' && <AdminSalesTab />}
 
       {/* TAB 4: SETTINGS & BACKUP */}
       {activeTab === 'settings' && (

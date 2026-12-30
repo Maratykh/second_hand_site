@@ -48,6 +48,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setProductInStock,
     deleteProduct,
     currency,
+    saleSettings,
+    saleActive,
     getSoldProductMeta,
     trackAnalyticsEvent,
   } = useStore();
@@ -391,9 +393,24 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </h1>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="font-mono tabular-nums text-3xl font-bold text-[#A3E635]">
-                {formatPrice(product.price, currency)}
-              </p>
+              <div className="flex flex-wrap items-baseline gap-3">
+                <p className="font-mono tabular-nums text-3xl font-bold text-[#A3E635]">
+                  {formatPrice(product.price, currency)}
+                </p>
+                {saleActive &&
+                  saleSettings.showInCatalog &&
+                  typeof product.originalPrice === 'number' &&
+                  product.originalPrice > product.price && (
+                    <>
+                      <span className="font-mono tabular-nums text-lg text-zinc-500 line-through">
+                        {formatPrice(product.originalPrice, currency)}
+                      </span>
+                      <span className="px-2 py-0.5 text-xs font-mono font-bold uppercase bg-[#A3E635] text-[#09090B]">
+                        {product.saleBadge || 'SALE'}
+                      </span>
+                    </>
+                  )}
+              </div>
               <CurrencyToggle />
             </div>
           </div>

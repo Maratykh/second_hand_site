@@ -50,6 +50,20 @@ export interface LocalPromoSettings {
   linkUrl?: string;
 }
 
+export interface LocalSaleSettings {
+  enabled: boolean;
+  title: string;
+  badgeText: string;
+  showInCatalog: boolean;
+  showDiscountFilter: boolean;
+  showPriceChips: boolean;
+  showInPromoBar: boolean;
+  showNavLink: boolean;
+  endsAt?: string;
+  priceTiers: number[];
+  items: Record<string, number>;
+}
+
 export interface LocalCatalogState {
   deletedIds: string[];
   stockOverrides: Record<string, boolean>;
@@ -61,6 +75,7 @@ export interface LocalCatalogState {
   jeansWaistSizesCleanedV1?: boolean;
   heroSettings: LocalHeroSettings;
   promoSettings: LocalPromoSettings;
+  saleSettings: LocalSaleSettings;
   updatedAtMs: number;
 }
 
@@ -134,6 +149,20 @@ export const DEFAULT_PROMO: LocalPromoSettings = {
   text: 'Большой завоз архивных курток и свитшотов! Ждём на примерку на ул. Веры Хоружей 3',
   linkText: 'Смотреть каталог →',
   linkUrl: '#/catalog',
+};
+
+export const DEFAULT_SALE: LocalSaleSettings = {
+  enabled: false,
+  title: 'Распродажа архива',
+  badgeText: 'SALE',
+  showInCatalog: false,
+  showDiscountFilter: false,
+  showPriceChips: false,
+  showInPromoBar: false,
+  showNavLink: false,
+  endsAt: '',
+  priceTiers: [5, 10, 15, 20, 25, 30, 40],
+  items: {},
 };
 
 export const ALLOWED_ADMIN_USERNAMES = new Set([
@@ -261,7 +290,50 @@ export function createLocalStore(storageRoot: string) {
       jeansWaistSizesCleanedV1: Boolean(raw.jeansWaistSizesCleanedV1),
       heroSettings: { ...DEFAULT_HERO, ...(raw.heroSettings || {}) },
       promoSettings: { ...DEFAULT_PROMO, ...(raw.promoSettings || {}) },
+      saleSettings: sanitizeSaleSettings(raw.saleSettings),
       updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : Date.now(),
+    };
+  }
+
+  function sanitizeSaleSettings(raw?: Partial<LocalSaleSettings>): LocalSaleSettings {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const tiersRaw = Array.isArray(src.priceTiers) ? src.priceTiers : DEFAULT_SALE.priceTiers;
+    const cleanTiers = Array.from(
+      new Set(
+        tiersRaw
+          .map((n) => Math.round(Number(n)))
+          .filter((n) => Number.isFinite(n) && n >= 1 && n <= 10000)
+      )
+    )
+      .sort((a, b) => a - b)
+      .slice(0, 20);
+
+    const cleanItems: Record<string, number> = {};
+    if (src.items && typeof src.items === 'object') {
+      let count = 0;
+      for (const [id, val] of Object.entries(src.items)) {
+        if (count >= 2000) break;
+        if (!VALID_ID_RE.test(id)) continue;
+        const price = Math.round(Number(val) * 100) / 100;
+        if (!Number.isFinite(price) || price <= 0 || price > 100000) continue;
+        cleanItems[id] = price;
+        count++;
+      }
+    }
+
+    const endsAtRaw = typeof src.endsAt === 'string' ? src.endsAt.trim().slice(0, 40) : '';
+    return {
+      enabled: Boolean(src.enabled),
+      title: String(src.title ?? DEFAULT_SALE.title).trim().slice(0, 120),
+      badgeText: String(src.badgeText ?? DEFAULT_SALE.badgeText).trim().slice(0, 24),
+      showInCatalog: Boolean(src.showInCatalog),
+      showDiscountFilter: Boolean(src.showDiscountFilter),
+      showPriceChips: Boolean(src.showPriceChips),
+      showInPromoBar: Boolean(src.showInPromoBar),
+      showNavLink: Boolean(src.showNavLink),
+      endsAt: endsAtRaw,
+      priceTiers: cleanTiers.length > 0 ? cleanTiers : [...DEFAULT_SALE.priceTiers],
+      items: cleanItems,
     };
   }
 
@@ -1019,6 +1091,30 @@ export function createLocalStore(storageRoot: string) {
       return enqueue(() => {
         const state = loadState();
         state.promoSettings = { ...DEFAULT_PROMO };
+        state.updatedAtMs = Date.now();
+        atomicWriteJson(statePath, state);
+        return { state };
+      });
+    },
+    updateSaleSettings(patch: Partial<LocalSaleSettings>) {
+      return enqueue(() => {
+        const state = loadState();
+        const merged: Partial<LocalSaleSettings> = {
+          ...state.saleSettings,
+          ...patch,
+          items: patch.items !== undefined ? patch.items : state.saleSettings.items,
+          priceTiers: patch.priceTiers !== undefined ? patch.priceTiers : state.saleSettings.priceTiers,
+        };
+        state.saleSettings = sanitizeSaleSettings(merged);
+        state.updatedAtMs = Date.now();
+        atomicWriteJson(statePath, state);
+        return { state };
+      });
+    },
+    resetSaleSettings() {
+      return enqueue(() => {
+        const state = loadState();
+        state.saleSettings = { ...DEFAULT_SALE, priceTiers: [...DEFAULT_SALE.priceTiers], items: {} };
         state.updatedAtMs = Date.now();
         atomicWriteJson(statePath, state);
         return { state };
